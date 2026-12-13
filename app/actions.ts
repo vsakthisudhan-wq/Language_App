@@ -78,6 +78,7 @@ export interface CheckResponse {
   errorKind: string | null;
   expected: string;
   message: string;
+  explain?: string;
 }
 
 export async function checkAnswerAction(exerciseId: string, answer: string): Promise<CheckResponse | null> {
@@ -92,6 +93,7 @@ export async function checkAnswerAction(exerciseId: string, answer: string): Pro
     errorKind: outcome.errorKind,
     expected: outcome.expected,
     message: outcome.correct ? "Bravo ! 🎉" : ERROR_MESSAGES[outcome.errorKind ?? "wrong"],
+    ...(outcome.explain ? { explain: outcome.explain } : {}),
   };
 }
 

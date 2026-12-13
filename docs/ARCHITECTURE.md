@@ -75,7 +75,17 @@ All child tables cascade-delete with the parent (needed later for "delete our da
   only updates the counters (repeating a topic in one evening can't "master" it).
 - **Practice set** (`exercises.ts`): up to 10 items: due reviews first, then new items (words and
   sentences mixed), then the weakest. Types: English→French, listen-and-type, fill the blank,
-  word order. "Review" mode = due items from all topics.
+  word order, missing letters (words), verb conjugation, quiz. "Review" mode = due items from all
+  topics except reading questions (they need their passage; they are left out of due counts too).
+- **Verbs** (Phase 3): each verb + person is one item (`verb:parler-3` = nous parlons) with its own
+  Leitner box. The prompt shows "je / j'" so it doesn't give away elision; the answer is accepted
+  with or without the pronoun (il / elle / on for the 3rd person, ils / elles for the plural).
+- **Quizzes** (grammar lessons, reading passages): items `grammar:<lesson>-<q>` and
+  `reading:<passage>-<q>`. Multiple choice is graded by exact match (no "close enough" for le/la or
+  a/à); typed questions use the normal checker. The explanation is only sent with the result. The
+  lesson and reading lists show the latest answer per question (from `attempts`).
+- **Missing letters:** about a third of the letters are hidden, never the article; the pattern is
+  derived from the exercise ID, so the server rebuilds the same prompt when checking.
 - **Dates:** `local_date` uses the child's time zone, so a late-evening answer counts for that day.
 
 ## 5. Content
@@ -83,7 +93,12 @@ All child tables cascade-delete with the parent (needed later for "delete our da
 `content/data.ts`: 6 topics (greetings, family, school, colours, food, weather), 72 words with
 pronunciation hints, examples and notes; 30 everyday sentences with key words and a grammar note.
 Canadian usage where it differs (chandail, brun, il vente, bienvenue, l'efface), France forms accepted.
-`tests/content.test.ts` checks IDs, topics, blanks, NFC Unicode. **A French speaker should review
+Phase 3: `content/verbs.ts` (15 verbs: être, avoir, aller, faire, prendre, 6 regular -er, 2 -ir,
+2 -re, present tense), `content/grammar.ts` (6 lessons: articles, subject pronouns, adjectives,
+negation, questions, prepositions; 5 quiz questions each), `content/reading.ts` (4 original
+passages, levels 1-2: text, dialogue, 2 stories, with vocabulary hints, translation and 4-5
+questions). Canadian usage: dîner = lunch, déjeuner = breakfast, tuque, mitaines, soccer.
+`tests/content.test.ts` and `tests/phase3-content.test.ts` check IDs, topics, blanks, NFC Unicode. **A French speaker should review
 the content** (see open items).
 
 ## 6. Running it
@@ -116,8 +131,8 @@ the content** (see open items).
 | 0 | Repo, architecture, CLAUDE.md, tooling | Done 2026-12-12 |
 | 1 | App, layouts, DB + migrations, parent login, child mode + PIN, dashboard | Done 2026-12-12 |
 | 2 | Vocabulary (flashcards, search, favourites, audio), sentences, typed practice, saved history | Done 2026-12-12 (6 topics) |
-| 3 | Verbs and grammar lessons, reading passages, writing exercises | Next |
-| 4 | Weekly tests (from practised content, immutable snapshots, retries, charts) | Planned |
+| 3 | Verbs and grammar lessons, reading passages, writing exercises | Done 2026-12-12 (15 verbs, 6 lessons, 4 passages) |
+| 4 | Weekly tests (from practised content, immutable snapshots, retries, charts) | Next |
 | 5 | Targeted practice for weak topics, speaking practice (microphone, opt-in) | Planned |
 | 6 | Parent settings, data export and deletion, accessibility checks, Playwright e2e | Planned |
 | 7 | Production: Vercel + Neon main, after the user's approval | Planned |
@@ -127,7 +142,9 @@ More content (16 topics, 4+ weeks) grows alongside phases 3-4.
 ## 9. Open items
 
 - The user creates the Neon project and adds `DATABASE_URL` on the VM (Claude must not create accounts).
-- Have a French speaker or teacher review `content/data.ts`.
+- Have a French speaker or teacher review `content/data.ts`, `verbs.ts`, `grammar.ts`, `reading.ts`.
+- Free writing with corrections (short paragraphs) is not done: it needs a teacher or an AI checker.
+  Writing practice today = English→French, dictation, missing letters, verb forms, typed quiz answers.
 - Browser speech voices differ by device; iPhone/iPad have good French voices, some Windows PCs
   need a French voice installed.
 
@@ -144,3 +161,18 @@ More content (16 topics, 4+ weeks) grows alongside phases 3-4.
   article-gender feedback, Play button label, no 2-tile word order, clearer "u" pronunciation hints
   (sa-LEW, ZHEW...), systemd unit never binds all interfaces, deploy script stops the app for the
   whole update. 75 tests.
+- **2026-12-12** Phase 3. Verbs (list by group with ending tips, conjugation tables with audio per
+  form, conjugation practice), grammar (6 lessons with tables, examples with audio and a quiz with
+  explanations), reading (4 passages with full and slow audio, translation reveal, helpful words,
+  comprehension questions, latest score per passage), missing-letters writing exercise, explanations
+  after quiz answers, verbs/grammar/reading in navigation, home page, child progress and parent
+  dashboard. No database change. Tests: 100 at first (verbs, quizzes, letters, review rules, latest answers,
+  multiple-choice UI).
+- **2026-12-12** Phase 3 sub-agent review fixes (no high-severity findings; all 90 conjugations
+  judged correct; no answer leaks): « rendent visite à » instead of « visitent » for a person,
+  « fin de semaine » instead of « week-end », questions lesson now lists inversion (its "three ways"),
+  negation Q1 made multiple choice (plus / jamais were also valid), « d' » before a vowel in the de
+  rule. Wrong verb endings are graded "wrong", not "one letter different" (`gradeAnswer`).
+  "il / elle X" accepted. Multiple choice: the right answer is said in words (screen readers), focus
+  goes to the answer group on each new question (a held Enter can't pick an answer), a failed check
+  clears the pick. 103 tests. Re-review confirmed the fixes.

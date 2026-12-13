@@ -16,7 +16,7 @@ export default async function MyProgressPage() {
         </Card>
         <Card className="text-center">
           <div className="text-3xl font-bold">{o.itemsSeen}</div>
-          <div className="text-sm text-slate-600">words & sentences tried</div>
+          <div className="text-sm text-slate-600">things tried</div>
         </Card>
         <Card className="text-center">
           <div className="text-3xl font-bold">{o.mastered}</div>

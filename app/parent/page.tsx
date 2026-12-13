@@ -51,7 +51,7 @@ export default async function ParentDashboard() {
         <Stat label="Days practised" value={o.activeDays} />
         <Stat label="Answers given" value={o.totalAttempts} />
         <Stat label="Accuracy" value={percent(o.totalCorrect, o.totalAttempts)} />
-        <Stat label="Words & sentences seen" value={o.itemsSeen} />
+        <Stat label="Items seen" value={o.itemsSeen} />
         <Stat label="Mastered" value={o.mastered} />
       </div>
 
@@ -171,7 +171,7 @@ export default async function ParentDashboard() {
       </div>
 
       <p className="mt-6 text-sm text-slate-500">
-        Coming next: reading, writing, verbs and grammar lessons, weekly tests, speaking practice, and
+        Coming next: weekly tests, speaking practice, and
         data export/deletion.
       </p>
     </main>

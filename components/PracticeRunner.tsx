@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { checkAnswerAction, type CheckResponse } from "@/app/actions";
 import type { Exercise } from "@/lib/learning/exercises";
 import { SpeakButton } from "./SpeakButton";
@@ -27,7 +27,16 @@ function AccentKeys({ onKey }: { onKey: (ch: string) => void }) {
   );
 }
 
-export function PracticeRunner({ exercises, backHref }: { exercises: Exercise[]; backHref: string }) {
+export function PracticeRunner({
+  exercises,
+  backHref,
+  focusFirst = true,
+}: {
+  exercises: Exercise[];
+  backHref: string;
+  /** False when the runner sits under a lesson or text, so the page does not jump to it on load. */
+  focusFirst?: boolean;
+}) {
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState("");
   const [picked, setPicked] = useState<number[]>([]);
@@ -36,6 +45,12 @@ export function PracticeRunner({ exercises, backHref }: { exercises: Exercise[];
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
+  const choicesRef = useRef<HTMLDivElement>(null);
+
+  // Multiple choice: focus the group (not a button), so a held Enter from "Next" can't pick an answer.
+  useEffect(() => {
+    if (focusFirst || index > 0) choicesRef.current?.focus();
+  }, [index, focusFirst]);
 
   if (exercises.length === 0) {
     return (
@@ -71,7 +86,9 @@ export function PracticeRunner({ exercises, backHref }: { exercises: Exercise[];
 
   const ex = exercises[index];
   const tiles = ex.tiles ?? [];
+  const choices = ex.choices ?? [];
   const typed = ex.type === "order" ? picked.map((i) => tiles[i]).join(" ") : answer;
+  const promptLang = ex.lang ?? (["blank", "letters", "conj"].includes(ex.type) ? "fr" : "en");
 
   function insertChar(ch: string) {
     const el = inputRef.current;
@@ -86,12 +103,13 @@ export function PracticeRunner({ exercises, backHref }: { exercises: Exercise[];
     });
   }
 
-  function check() {
+  function check(given: string = typed) {
     if (result || pending) return;
     start(async () => {
-      const r = await checkAnswerAction(ex.id, typed);
+      const r = await checkAnswerAction(ex.id, given);
       if (!r) {
         setError("Could not check that answer. Please try again.");
+        if (choices.length > 0) setAnswer("");
         return;
       }
       setError(null);
@@ -127,7 +145,7 @@ export function PracticeRunner({ exercises, backHref }: { exercises: Exercise[];
             <SpeakButton text={ex.audio} label="Play" ariaLabel="Play the word" big />
           </div>
         ) : (
-          <p className="my-3 text-2xl font-bold text-slate-900" lang={ex.type === "blank" ? "fr" : "en"}>
+          <p className="my-3 text-2xl font-bold text-slate-900" lang={promptLang}>
             {ex.prompt}
           </p>
         )}
@@ -141,7 +159,35 @@ export function PracticeRunner({ exercises, backHref }: { exercises: Exercise[];
             else check();
           }}
         >
-          {ex.type === "order" ? (
+          {choices.length > 0 ? (
+            <div ref={choicesRef} tabIndex={-1} className="grid gap-2 outline-none" role="group" aria-label="Answers">
+              {choices.map((c) => {
+                const chosen = answer === c;
+                const right = result && result.expected === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    disabled={Boolean(result) || pending}
+                    onClick={() => {
+                      setAnswer(c);
+                      check(c);
+                    }}
+                    aria-pressed={chosen}
+                    className={`rounded-xl border-2 px-4 py-3 text-left text-lg font-semibold ${
+                      right
+                        ? "border-emerald-500 bg-emerald-50 text-emerald-900"
+                        : chosen && result
+                          ? "border-amber-500 bg-amber-50 text-amber-900"
+                          : "border-slate-200 bg-white text-slate-900 hover:bg-sky-50"
+                    }`}
+                  >
+                    {c}
+                  </button>
+                );
+              })}
+            </div>
+          ) : ex.type === "order" ? (
             <div>
               <div
                 className="min-h-14 rounded-xl border-2 border-dashed border-slate-200 p-2 text-lg"
@@ -186,8 +232,8 @@ export function PracticeRunner({ exercises, backHref }: { exercises: Exercise[];
                 spellCheck={false}
                 lang="fr"
                 className={input}
-                placeholder="Type in French…"
-                autoFocus
+                placeholder={promptLang === "en" && ex.type === "quiz" ? "Type your answer…" : "Type in French…"}
+                autoFocus={focusFirst || index > 0}
               />
               {!result ? <AccentKeys onKey={insertChar} /> : null}
             </div>
@@ -204,12 +250,15 @@ export function PracticeRunner({ exercises, backHref }: { exercises: Exercise[];
               role="status"
               className={`mt-4 rounded-2xl p-4 ${result.correct ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"}`}
             >
-              <p className="font-bold">{result.message}</p>
-              {!result.correct || result.expected.toLowerCase() !== typed.trim().toLowerCase() ? (
+              <p className="font-bold">
+                {choices.length > 0 && !result.correct ? `Not quite. The right answer is: ${result.expected}` : result.message}
+              </p>
+              {(!result.correct || result.expected.toLowerCase() !== typed.trim().toLowerCase()) && choices.length === 0 ? (
                 <p className="mt-1 text-lg" lang="fr">
                   ✔ {result.expected}
                 </p>
               ) : null}
+              {result.explain ? <p className="mt-1">💡 {result.explain}</p> : null}
             </div>
           ) : null}
 
@@ -218,7 +267,7 @@ export function PracticeRunner({ exercises, backHref }: { exercises: Exercise[];
               <button type="submit" className={btn.primary} autoFocus>
                 Next →
               </button>
-            ) : (
+            ) : choices.length > 0 ? null : (
               <button type="submit" disabled={pending} className={btn.success}>
                 {pending ? "Checking…" : "Check"}
               </button>

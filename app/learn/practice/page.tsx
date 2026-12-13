@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { TOPICS } from "@/content";
+import { getSection, TOPICS } from "@/content";
 import { Card, PageTitle, btn } from "@/components/ui";
 import { requireSession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
@@ -14,7 +14,7 @@ export default async function PracticeHome() {
       <Card className="bg-amber-50">
         <h2 className="text-lg font-bold">Review</h2>
         <p className="mb-3 text-slate-700">
-          {due > 0 ? `${due} words and sentences are ready to review.` : "Nothing to review right now."}
+          {due > 0 ? `${due} things you are learning are ready to review.` : "Nothing to review right now."}
         </p>
         {due > 0 ? (
           <Link href="/learn/practice/review" className={btn.warn}>
@@ -23,7 +23,7 @@ export default async function PracticeHome() {
         ) : null}
       </Card>
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {TOPICS.map((t) => (
+        {[...TOPICS, getSection("verbs")!].map((t) => (
           <li key={t.id}>
             <Link
               href={`/learn/practice/${t.id}`}

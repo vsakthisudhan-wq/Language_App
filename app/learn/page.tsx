@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SENTENCES, TOPICS, VOCAB } from "@/content";
+import { SECTIONS, SENTENCES, TOPICS, VOCAB } from "@/content";
 import { SpeakButton } from "@/components/SpeakButton";
 import { Card, btn } from "@/components/ui";
 import { requireSession } from "@/lib/auth/dal";
@@ -35,7 +35,7 @@ export default async function LearnHome() {
       <Card className="bg-gradient-to-br from-blue-50 to-white">
         <h2 className="mb-2 text-xl font-bold">Today&apos;s plan</h2>
         <ol className="mb-4 list-inside list-decimal space-y-1 text-slate-700">
-          {due > 0 ? <li>Review {due} words and sentences you are learning</li> : null}
+          {due > 0 ? <li>Review {due} things you are learning</li> : null}
           {nextTopic && nextTopic.unseen > 0 ? (
             <li>
               Learn new words: {nextTopic.t.emoji} {nextTopic.t.name}
@@ -77,6 +77,28 @@ export default async function LearnHome() {
           <SpeakButton text={sentence.fr} />
         </Card>
       </div>
+
+      <Card>
+        <h2 className="mb-3 text-xl font-bold">Verbs, grammar and reading</h2>
+        <ul className="grid grid-cols-3 gap-3">
+          {SECTIONS.map((t) => (
+            <li key={t.id}>
+              <Link
+                href={`/learn/${t.id}`}
+                className="flex flex-col items-center rounded-2xl bg-sky-50 p-4 text-center hover:bg-sky-100"
+              >
+                <span className="text-4xl" aria-hidden>
+                  {t.emoji}
+                </span>
+                <span className="font-semibold">{t.name}</span>
+                <span className="text-sm text-slate-500" lang="fr">
+                  {t.nameFr}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Card>
 
       <Card>
         <h2 className="mb-3 text-xl font-bold">Topics</h2>

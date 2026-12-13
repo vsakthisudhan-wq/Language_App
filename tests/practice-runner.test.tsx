@@ -80,4 +80,61 @@ describe("PracticeRunner", () => {
     expect(screen.getByRole("alert").textContent).toContain("Could not check");
     expect(screen.getByRole("button", { name: "Check" })).toBeTruthy();
   });
+
+  it("checks a multiple-choice answer on tap and shows the explanation", async () => {
+    const choice: Exercise = {
+      id: "quiz|grammar:articles-1",
+      type: "quiz",
+      itemKey: "grammar:articles-1",
+      topicId: "grammar",
+      instruction: "Choose the right answer",
+      prompt: "_____ pomme est rouge.",
+      lang: "fr",
+      choices: ["Le", "La", "Les"],
+    };
+    checkAnswerAction.mockResolvedValue({ correct: false, errorKind: "wrong", expected: "La", message: "Not quite.", explain: "Pomme is feminine." });
+    render(<PracticeRunner exercises={[choice]} backHref="/learn/grammar" />);
+    expect(screen.queryByRole("button", { name: "Check" })).toBeNull();
+    expect(screen.queryByLabelText("Your answer")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Le" }));
+    });
+    expect(checkAnswerAction).toHaveBeenCalledWith("quiz|grammar:articles-1", "Le");
+    expect(screen.getByRole("status").textContent).toContain("Pomme is feminine.");
+    expect(screen.getByRole("status").textContent).toContain("The right answer is: La");
+    expect((screen.getByRole("button", { name: "La" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "Le" }).getAttribute("aria-pressed")).toBe("true");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Next/ }));
+    });
+    expect(screen.getByText(/You got 0 out of 1 right/)).toBeTruthy();
+  });
+
+  it("moves focus to the answer group on the next multiple-choice question, and re-enables choices after a failed check", async () => {
+    const q = (n: string): Exercise => ({
+      id: `quiz|grammar:pronouns-${n}`,
+      type: "quiz",
+      itemKey: `grammar:pronouns-${n}`,
+      topicId: "grammar",
+      instruction: "Choose the right answer",
+      prompt: `Question ${n}`,
+      choices: [`a${n}`, `b${n}`],
+    });
+    checkAnswerAction.mockResolvedValueOnce(null);
+    render(<PracticeRunner exercises={[q("1"), q("2")]} backHref="/learn/grammar" focusFirst={false} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "a1" }));
+    });
+    expect(screen.getByRole("alert").textContent).toContain("Could not check");
+    expect(screen.getByRole("button", { name: "a1" }).getAttribute("aria-pressed")).toBe("false");
+    checkAnswerAction.mockResolvedValueOnce({ correct: true, errorKind: null, expected: "b1", message: "Bravo ! 🎉" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "b1" }));
+    });
+    expect(screen.getByRole("status").textContent).toContain("Bravo");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Next/ }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Answers" }));
+  });
 });

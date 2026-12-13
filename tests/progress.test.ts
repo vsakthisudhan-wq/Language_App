@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { attempts, itemProgress } from "@/lib/db/schema";
-import { getFavourites, getOverview, recordFlashcard, submitAnswer, toggleFavourite, countDue } from "@/lib/learning/progress";
+import { countDue, getFavourites, getLastAnswers, getOverview, recordFlashcard, submitAnswer, toggleFavourite } from "@/lib/learning/progress";
 import { insertFamily, testDb } from "./helpers/db";
 
 let t: Awaited<ReturnType<typeof testDb>>;
@@ -146,5 +146,78 @@ describe("getOverview", () => {
     await submitAnswer(t.db, { childId, timeZone: TZ }, "en-fr|vocab:fa-mere", "la mère", now);
     await submitAnswer(t.db, { childId, timeZone: TZ }, "en-fr|vocab:fa-mere", "la mère", now);
     expect(await countDue(t.db, childId, now)).toBe(0);
+  });
+});
+
+describe("phase 3: quizzes and verbs", () => {
+  it("marks a near-miss multiple-choice answer as wrong and returns the explanation", async () => {
+    const { childId } = await insertFamily(t.db, "q@example.com");
+    const learner = { childId, timeZone: TZ };
+    const wrong = await submitAnswer(t.db, learner, "quiz|grammar:articles-1", "Le");
+    expect(wrong).toMatchObject({ correct: false, errorKind: "wrong", expected: "La" });
+    expect(wrong?.explain).toContain("feminine");
+    const right = await submitAnswer(t.db, learner, "quiz|grammar:articles-1", "la");
+    expect(right).toMatchObject({ correct: true });
+    const rows = await t.db.select().from(attempts);
+    expect(rows.map((r) => r.topicId)).toEqual(["grammar", "grammar"]);
+    expect(rows[0].prompt).toBe("_____ pomme est rouge.");
+  });
+
+  it("saves a missing-letters answer with the masked word as the prompt", async () => {
+    const { childId } = await insertFamily(t.db, "m@example.com");
+    const id = "letters|vocab:sc-ecole";
+    const r = await submitAnswer(t.db, { childId, timeZone: TZ }, id, "l'ecole");
+    expect(r).toMatchObject({ correct: false, errorKind: "accent", expected: "l'école" });
+    const [row] = await t.db.select().from(attempts);
+    expect(row.exerciseType).toBe("letters");
+    expect(row.prompt).toContain("_");
+    expect(row.prompt.startsWith("l'")).toBe(true);
+  });
+
+  it("counts a wrong verb ending as wrong, not as a typo", async () => {
+    const { childId } = await insertFamily(t.db, "v@example.com");
+    const r = await submitAnswer(t.db, { childId, timeZone: TZ }, "conj|verb:parler-1", "parle");
+    expect(r).toMatchObject({ correct: false, errorKind: "wrong", expected: "parles" });
+  });
+
+  it("does not save an empty multiple-choice answer", async () => {
+    const { childId } = await insertFamily(t.db, "e@example.com");
+    const r = await submitAnswer(t.db, { childId, timeZone: TZ }, "quiz|reading:lea-1", "  ");
+    expect(r?.errorKind).toBe("empty");
+    expect(await t.db.select().from(attempts)).toHaveLength(0);
+  });
+
+  it("remembers the latest answer per question for the lesson and reading lists", async () => {
+    const { childId } = await insertFamily(t.db, "l@example.com");
+    const other = await insertFamily(t.db, "o@example.com");
+    const learner = { childId, timeZone: TZ };
+    const t0 = new Date("2026-12-12T15:00:00Z");
+    await submitAnswer(t.db, learner, "quiz|reading:lea-1", "11", t0);
+    await submitAnswer(t.db, learner, "quiz|reading:lea-1", "8", new Date(t0.getTime() + 60_000));
+    await submitAnswer(t.db, learner, "quiz|reading:lea-2", "Ottawa", t0);
+    await submitAnswer(t.db, learner, "quiz|grammar:articles-1", "La", t0);
+    await submitAnswer(t.db, { childId: other.childId, timeZone: TZ }, "quiz|reading:lea-3", "Léa's sister", t0);
+
+    const reading = await getLastAnswers(t.db, childId, "reading:");
+    expect([...reading.entries()].sort()).toEqual([
+      ["reading:lea-1", false],
+      ["reading:lea-2", true],
+    ]);
+    const grammar = await getLastAnswers(t.db, childId, "grammar:");
+    expect([...grammar.entries()]).toEqual([["grammar:articles-1", true]]);
+  });
+
+  it("leaves reading questions out of the review count", async () => {
+    const { childId } = await insertFamily(t.db, "r@example.com");
+    const learner = { childId, timeZone: TZ };
+    const t0 = new Date("2026-12-12T15:00:00Z");
+    await submitAnswer(t.db, learner, "quiz|reading:lea-1", "8", t0);
+    await submitAnswer(t.db, learner, "conj|verb:avoir-0", "as", t0);
+    expect(await countDue(t.db, childId, t0)).toBe(1);
+    const o = await getOverview(t.db, learner, t0);
+    expect(o.due).toBe(1);
+    const verbs = o.topics.find((x) => x.topicId === "verbs");
+    expect(verbs).toMatchObject({ itemsSeen: 1, attempts: 1, correct: 0, totalItems: 90 });
+    expect(o.topics.find((x) => x.topicId === "reading")).toMatchObject({ itemsSeen: 1 });
   });
 });

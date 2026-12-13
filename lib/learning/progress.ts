@@ -1,10 +1,10 @@
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
-import { getItem, TOPICS, topicItems } from "@/content";
+import { and, desc, eq, gte, like, lte, notLike, sql } from "drizzle-orm";
+import { getItem, SECTIONS, TOPICS, topicItems } from "@/content";
 import type { Db } from "@/lib/db/connect";
 import { attempts, favourites, itemProgress } from "@/lib/db/schema";
-import { checkAnswer, type CheckResult } from "./answers";
+import type { CheckResult } from "./answers";
 import { lastNDates, localDate } from "./dates";
-import { exerciseFromId } from "./exercises";
+import { exerciseFromId, gradeAnswer } from "./exercises";
 import { MASTERED_BOX, nextBox } from "./leitner";
 
 /**
@@ -74,7 +74,7 @@ async function saveAttempt(
   });
 }
 
-export type AnswerOutcome = CheckResult & { exerciseId: string };
+export type AnswerOutcome = CheckResult & { exerciseId: string; explain?: string };
 
 /** Checks a typed answer on the server and saves it. Returns null for an unknown exercise. */
 export async function submitAnswer(
@@ -87,7 +87,7 @@ export async function submitAnswer(
   const key = exerciseFromId(exerciseId);
   if (!key) return null;
   const answer = given.slice(0, 300);
-  const result = checkAnswer(answer, key.accepted);
+  const result = gradeAnswer(key, answer);
   if (result.errorKind === "empty") return { ...result, exerciseId };
   const ex = key.exercise;
   await saveAttempt(
@@ -105,7 +105,7 @@ export async function submitAnswer(
     },
     now,
   );
-  return { ...result, exerciseId };
+  return { ...result, exerciseId, explain: key.explain };
 }
 
 /** Flashcard self-check: "I knew it" / "Still learning". */
@@ -154,7 +154,8 @@ export async function countDue(db: Db, childId: string, now = new Date()): Promi
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(itemProgress)
-    .where(and(eq(itemProgress.childId, childId), lte(itemProgress.dueAt, now)));
+    // Reading questions are reviewed on their passage page, not in "Review".
+    .where(and(eq(itemProgress.childId, childId), lte(itemProgress.dueAt, now), notLike(itemProgress.itemKey, "reading:%")));
   return row?.n ?? 0;
 }
 
@@ -252,7 +253,7 @@ export async function getOverview(db: Db, learner: Learner, now = new Date()): P
     .orderBy(desc(attempts.createdAt))
     .limit(15);
 
-  const topics: TopicStats[] = TOPICS.map((t) => {
+  const topics: TopicStats[] = [...TOPICS, ...SECTIONS].map((t) => {
     const rows = progress.filter((p) => p.topicId === t.id);
     const a = topicAttemptMap.get(t.id);
     return {
@@ -273,7 +274,7 @@ export async function getOverview(db: Db, learner: Learner, now = new Date()): P
     activeDays: totals?.days ?? 0,
     itemsSeen: progress.length,
     mastered: progress.filter((p) => p.box >= MASTERED_BOX).length,
-    due: progress.filter((p) => p.dueAt <= now).length,
+    due: progress.filter((p) => p.dueAt <= now && !p.itemKey.startsWith("reading:")).length,
     last7: days.map((date) => ({ date, attempts: dailyMap.get(date)?.n ?? 0, correct: dailyMap.get(date)?.correct ?? 0 })),
     topics,
     needsRevision: misses.flatMap((m) => {
@@ -282,4 +283,14 @@ export async function getOverview(db: Db, learner: Learner, now = new Date()): P
     }),
     recent,
   };
+}
+
+/** For each item whose key starts with `prefix` (e.g. "grammar:"): was the latest answer right? */
+export async function getLastAnswers(db: Db, childId: string, prefix: "grammar:" | "reading:"): Promise<Map<string, boolean>> {
+  const rows = await db
+    .selectDistinctOn([attempts.itemKey], { itemKey: attempts.itemKey, correct: attempts.correct })
+    .from(attempts)
+    .where(and(eq(attempts.childId, childId), like(attempts.itemKey, `${prefix}%`)))
+    .orderBy(attempts.itemKey, desc(attempts.createdAt), desc(attempts.id));
+  return new Map(rows.map((r) => [r.itemKey, r.correct]));
 }
