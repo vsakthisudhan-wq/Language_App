@@ -1,4 +1,5 @@
 import { enterChildModeAction, logoutAction, setSpeechRecognitionAction, setTestCountAction } from "@/app/actions";
+import Link from "next/link";
 import { CategoryBars, WeeklyScoreChart } from "@/components/TestCharts";
 import { Card, PageTitle, ProgressBar, btn, percent } from "@/components/ui";
 import { requireParent } from "@/lib/auth/dal";
@@ -59,7 +60,10 @@ export default async function ParentDashboard() {
     <main className="mx-auto w-full max-w-4xl px-4 py-6">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <PageTitle sub="Parent dashboard (only you can see this)">{session.childName}&apos;s French progress</PageTitle>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link href="/parent/settings" className={btn.secondary}>
+            <span aria-hidden>⚙️</span> Settings
+          </Link>
           <form action={enterChildModeAction}>
             <button className={btn.success}>Start child mode ▶</button>
           </form>
@@ -277,8 +281,11 @@ export default async function ParentDashboard() {
       </Card>
 
       <p className="mt-6 text-sm text-slate-500">
-        Coming next: more topics, a full settings page, and
-        data export/deletion.
+        Name, time zone, PIN, password, data download and deletion are in{" "}
+        <Link href="/parent/settings" className="font-semibold text-blue-700 underline">
+          Settings
+        </Link>
+        .
       </p>
     </main>
   );

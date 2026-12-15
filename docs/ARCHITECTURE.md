@@ -10,8 +10,8 @@ The original brief (Next.js + Neon + Vercel, phased plan) is the source of the r
 | App | Next.js 16 (App Router), React 19, TypeScript strict, Tailwind 4 | One project for pages and server code |
 | Database | PostgreSQL via Drizzle ORM. Neon when `DATABASE_URL` is set; PGlite (Postgres in WASM, a folder in `.data/`) otherwise | Same SQL everywhere; works before a Neon account exists |
 | Login | Own small auth: scrypt password/PIN hashes (Node crypto), random session tokens stored as SHA-256 | One parent account; no third-party auth service needed |
-| Tests | Vitest (unit + PGlite integration), Testing Library (components) | Fast, no external services |
-| DEV hosting | DEV VM `sentinel-dev`, systemd `language-app.service`, port 3000 on the Tailscale IP only | Private to the family's Tailscale devices |
+| Tests | Vitest (unit + PGlite integration), Testing Library (components); Playwright + axe-core (end-to-end and accessibility, `e2e/`) | Fast, no external services; e2e uses a throwaway database |
+| DEV hosting | DEV VM `sentinel-dev`, systemd `language-app.service` on 127.0.0.1:3000, HTTPS at https://frenchlearn.tail55542c.ts.net via the `frenchlearn` Tailscale node | Private to the family's Tailscale devices |
 | Production (later) | Vercel + Neon `main` branch | Needs the user's approval and accounts |
 
 ### Folders
@@ -21,8 +21,9 @@ The original brief (Next.js + Neon + Vercel, phased plan) is the source of the r
 - `lib/auth/` accounts, sessions, PIN (`accounts.ts`, testable) and the cookie glue (`dal.ts`).
 - `lib/db/` Drizzle schema and connection. `drizzle/` generated SQL migrations.
 - `lib/learning/` answer checking, Leitner scheduling, exercises, progress and dashboard queries.
+- `lib/family-data.ts` parent-only data: child profile, export (JSON/CSV), reset history, delete everything.
 - `lib/validation/` zod schemas for every form/action input.
-- `tests/` Vitest. `scripts/` migrate + VM deploy. `deploy/` systemd unit.
+- `tests/` Vitest. `e2e/` Playwright (`playwright.config.ts`, server in `scripts/e2e-server.mjs`). `scripts/` migrate + VM deploy. `deploy/` systemd units.
 
 ## 2. Users, roles and security
 
@@ -49,6 +50,23 @@ The original brief (Next.js + Neon + Vercel, phased plan) is the source of the r
   speaking practice). `robots: noindex`.
 - **Privacy:** no email or other data for the child; no ads or social features.
   Listening audio uses the browser's built-in voice (nothing sent by the app).
+- **Parent settings** (`/parent/settings`, Phase 6, choices made by the user 2026-12-14):
+  - Child's name and time zone (Canadian zones only, checked on the server).
+  - Change PIN (needs the password). Change password (needs the current one; signs out every other
+    session, including the child's device). "Sign out other devices".
+  - Every password re-check shares the login lockout (5 misses → 15 minutes, atomic claim), so
+    settings can't be used to guess the password.
+- **Data rights:**
+  - Download: `/parent/export?format=json` (everything stored: parent email, child profile and
+    settings, answers, Leitner progress, favourites, weekly tests and tries) and `?format=csv` (every
+    answer, with a byte-order mark for Excel; cells starting with = + - @ are made plain text).
+    Password/PIN hashes, lockout counters and sessions are never exported. Parent mode only, no-store.
+  - "Clear learning history": password + typing RESET. Deletes the child's answers, progress,
+    favourites, weekly tests and tries in one transaction; account, name and settings stay.
+  - "Delete everything": password + typing DELETE. Deletes the parent row; everything else cascades.
+    The cookie is cleared and the app returns to first-time setup.
+  - Deletion is permanent in the app's database. Copies of the database folder made before deploys
+    (`~/Language_App_backups/` on the VM) are not touched; delete them by hand if wanted.
 - **Speaking and third-party processing** (Phase 5, decided by the user 2026-12-14):
   - Recording: the browser's MediaRecorder; the recording lives only in the page's memory, can be
     played back, and is thrown away on the next word or when leaving. Never uploaded or saved.
@@ -83,7 +101,7 @@ The original brief (Next.js + Neon + Vercel, phased plan) is the source of the r
 - `test_attempts` - test_id, child_id, started_at, submitted_at (set once), score_halves, max_score,
   answers (jsonb: given, credit, error kind, expected). One row per try; retries add rows. At most
   one unfinished try per test (partial unique index).
-All child tables cascade-delete with the parent (needed later for "delete our data").
+All child tables cascade-delete with the parent ("Delete everything" in settings relies on this).
 
 ## 4. Learning logic
 
@@ -154,6 +172,10 @@ the content** (see open items).
 
 - Local: `npm install`, `npm run db:migrate`, `npm run dev`.
 - Checks: `npm run check` (lint, typecheck, tests, build).
+- Browser tests: `npm run e2e` (builds, then Playwright on desktop Chrome and a phone size). The
+  server (`scripts/e2e-server.mjs`) uses a new temporary PGlite folder and sets `DATABASE_URL` to
+  empty, so it never reaches `.data/` or Neon even if `.env.local` names one. One-time:
+  `npx playwright install chromium`. Not run on the VM.
 - DEV VM: `bash scripts/deploy_vm.sh` on the VM (stops the app, installs, builds, migrates, starts it
   again even if a step fails).
 - HTTPS address (since Phase 5): **https://frenchlearn.tail55542c.ts.net**, reachable only from the
@@ -198,8 +220,8 @@ the content** (see open items).
 | 3 | Verbs and grammar lessons, reading passages, writing exercises | Done 2026-12-12 (15 verbs, 6 lessons, 4 passages) |
 | 4 | Weekly tests (from practised content, immutable snapshots, retries, charts) | Done 2026-12-14 |
 | 5 | Targeted practice for weak topics, speaking practice (microphone, opt-in) | Done 2026-12-14 |
-| 6 | Parent settings, data export and deletion, accessibility checks, Playwright e2e | Next |
-| 7 | Production: Vercel + Neon main, after the user's approval | Planned |
+| 6 | Parent settings, data export and deletion, accessibility checks, Playwright e2e | Done 2026-12-14 |
+| 7 | Production: Vercel + Neon main, after the user's approval | Next (needs the user's Neon/Vercel accounts) |
 
 More content (16 topics, 4+ weeks) grows alongside phases 3-4.
 
@@ -272,3 +294,21 @@ More content (16 topics, 4+ weeks) grows alongside phases 3-4.
   live region for results, "Needs more practice" wording. Re-review: no stale "didn't catch that"
   after moving on. Known: days with only speaking don't count as active days in the written stats;
   compound numbers (dix-sept) don't match digits. 152 tests.
+- **2026-12-14** HTTPS switch-over done: the `frenchlearn` node was approved by the user, `tailscale
+  serve` runs, the new `language-app.service` is installed (127.0.0.1 only), `COOKIE_SECURE=true`.
+  Checked from the VM over the tailnet: valid Let's Encrypt certificate, login page 200, the server
+  action origin check accepts the app's own origin and refuses others, old http address closed.
+  Backups of the old unit and `.env.local` in `~/Language_App_backups/`.
+- **2026-12-14** Phase 6. Parent settings page (name, time zone, PIN, password, sign out other
+  devices), data download (JSON + CSV), "Clear learning history" and "Delete everything" (password +
+  typed word), settings link on the dashboard, notice on setup after deletion. Login lockout logic
+  moved into one shared password check (behaviour unchanged). Playwright + axe end-to-end test of the
+  whole family flow on desktop and phone sizes, on a temporary database; every main page passes the
+  automatic WCAG 2.1 AA checks after contrast fixes (green and amber buttons darker, grey hint and
+  subtitle text darker). Sub-agent review fixes: the e2e server can't pick up a real `DATABASE_URL`
+  from `.env.local`; "signed out N devices" no longer counts expired sessions; wording says the
+  child's device is signed out too; errors aren't announced twice by screen readers (re-review
+  confirmed all four). No database
+  change. 164 unit tests + 2 e2e runs. Not covered by e2e: changing the password, a successful PIN
+  change (unit-tested), and interactive states of the speaking and weekly-test screens (axe checks
+  the pages as loaded).

@@ -114,7 +114,7 @@ export default async function LearnHome() {
                   {t.emoji}
                 </span>
                 <span className="font-semibold">{t.name}</span>
-                <span className="text-sm text-slate-500" lang="fr">
+                <span className="text-sm text-slate-600" lang="fr">
                   {t.nameFr}
                 </span>
               </Link>
@@ -136,7 +136,7 @@ export default async function LearnHome() {
                   {t.emoji}
                 </span>
                 <span className="font-semibold">{t.name}</span>
-                <span className="text-sm text-slate-500" lang="fr">
+                <span className="text-sm text-slate-600" lang="fr">
                   {t.nameFr}
                 </span>
               </Link>

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, count, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, isNull, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/connect";
 import { authSessions, children, parents } from "@/lib/db/schema";
 import { getDummyHash, hashSecret, verifySecret } from "./password";
@@ -77,28 +77,98 @@ export async function checkLogin(db: Db, email: string, password: string, now = 
     await verifySecret(password, await getDummyHash());
     return { ok: false, reason: "invalid" };
   }
-  // Claim this attempt atomically before checking the password, so parallel
-  // guesses can't all see the same count and get past the limit.
+  const result = await verifyParentPassword(db, parent.id, parent.passwordHash, password, now);
+  return result === "ok" ? { ok: true, parentId: parent.id } : { ok: false, reason: result };
+}
+
+/**
+ * Checks a parent's password with the login lockout: each try is claimed atomically
+ * before the hash is checked (so parallel guesses can't get past the limit), 5 misses
+ * lock for 15 minutes, and a right password clears the count.
+ */
+async function verifyParentPassword(
+  db: Db,
+  parentId: string,
+  passwordHash: string,
+  password: string,
+  now: Date,
+): Promise<"ok" | "invalid" | "locked"> {
   const [claim] = await db
     .update(parents)
     .set({ failedLogins: sql`${parents.failedLogins} + 1` })
-    .where(and(eq(parents.id, parent.id), or(isNull(parents.lockedUntil), lte(parents.lockedUntil, now))))
+    .where(and(eq(parents.id, parentId), or(isNull(parents.lockedUntil), lte(parents.lockedUntil, now))))
     .returning({ attempt: parents.failedLogins });
-  if (!claim) return { ok: false, reason: "locked" };
+  if (!claim) return "locked";
   if (claim.attempt > LOGIN_MAX_FAILURES) {
-    await lockParent(db, parent.id, now);
-    return { ok: false, reason: "locked" };
+    await lockParent(db, parentId, now);
+    return "locked";
   }
-
-  if (await verifySecret(password, parent.passwordHash)) {
-    await db.update(parents).set({ failedLogins: 0, lockedUntil: null }).where(eq(parents.id, parent.id));
-    return { ok: true, parentId: parent.id };
+  if (await verifySecret(password, passwordHash)) {
+    await db.update(parents).set({ failedLogins: 0, lockedUntil: null }).where(eq(parents.id, parentId));
+    return "ok";
   }
   if (claim.attempt >= LOGIN_MAX_FAILURES) {
-    await lockParent(db, parent.id, now);
-    return { ok: false, reason: "locked" };
+    await lockParent(db, parentId, now);
+    return "locked";
   }
-  return { ok: false, reason: "invalid" };
+  return "invalid";
+}
+
+export type PasswordCheck = "ok" | "invalid" | "locked";
+
+/** Re-checks the signed-in parent's password before a sensitive change (same lockout as login). */
+export async function confirmPassword(db: Db, parentId: string, password: string, now = new Date()): Promise<PasswordCheck> {
+  const [parent] = await db.select({ hash: parents.passwordHash }).from(parents).where(eq(parents.id, parentId));
+  if (!parent) return "invalid";
+  return verifyParentPassword(db, parentId, parent.hash, password, now);
+}
+
+/** New child-mode PIN, after the password is confirmed. */
+export async function changePin(db: Db, parentId: string, password: string, newPin: string, now = new Date()): Promise<PasswordCheck> {
+  const check = await confirmPassword(db, parentId, password, now);
+  if (check !== "ok") return check;
+  await db.update(parents).set({ pinHash: await hashSecret(newPin) }).where(eq(parents.id, parentId));
+  return "ok";
+}
+
+/** New password, after the current one is confirmed. Every other session is signed out. */
+export async function changePassword(
+  db: Db,
+  parentId: string,
+  keepSessionId: string,
+  current: string,
+  next: string,
+  now = new Date(),
+): Promise<PasswordCheck> {
+  const check = await confirmPassword(db, parentId, current, now);
+  if (check !== "ok") return check;
+  const passwordHash = await hashSecret(next);
+  await db.transaction(async (tx) => {
+    await tx.update(parents).set({ passwordHash }).where(eq(parents.id, parentId));
+    await tx.delete(authSessions).where(and(eq(authSessions.parentId, parentId), ne(authSessions.id, keepSessionId)));
+  });
+  return "ok";
+}
+
+/**
+ * Ends every session of this parent except the current one (the child's device too).
+ * Returns how many were still signed in (expired ones are removed but not counted).
+ */
+export async function signOutOtherSessions(db: Db, parentId: string, keepSessionId: string, now = new Date()): Promise<number> {
+  const gone = await db
+    .delete(authSessions)
+    .where(and(eq(authSessions.parentId, parentId), ne(authSessions.id, keepSessionId)))
+    .returning({ expiresAt: authSessions.expiresAt });
+  return gone.filter((s) => s.expiresAt > now).length;
+}
+
+/** Other signed-in sessions (not expired) of this parent. */
+export async function otherSessionCount(db: Db, parentId: string, keepSessionId: string, now = new Date()): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(authSessions)
+    .where(and(eq(authSessions.parentId, parentId), ne(authSessions.id, keepSessionId), gt(authSessions.expiresAt, now)));
+  return row?.n ?? 0;
 }
 
 async function lockParent(db: Db, parentId: string, now: Date): Promise<void> {

@@ -48,7 +48,7 @@ export function SpeakButton({
   }, []);
 
   if (!supported) {
-    return <span className="text-xs text-slate-400">(audio not available in this browser)</span>;
+    return <span className="text-xs text-slate-500">(audio not available in this browser)</span>;
   }
   return (
     <button

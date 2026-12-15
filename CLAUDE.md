@@ -8,7 +8,7 @@ Next.js framework notes (version 16 differs from older Next.js): @AGENTS.md
 This repo has nothing to do with Sentinel (AI-IBKR). Never edit, commit or deploy one from the other's
 folder. Paths:
 - PC: `C:\Users\14382\PycharmProjects\Language_App`
-- DEV VM: `/home/ubuntu/Language_App` (service `language-app.service`, port 3000 on the Tailscale IP only)
+- DEV VM: `/home/ubuntu/Language_App` (service `language-app.service` on 127.0.0.1:3000, served at https://frenchlearn.tail55542c.ts.net through the `frenchlearn` Tailscale node)
 - Sentinel lives in `AI-IBKR_V2.0` / `sentinel_dev` / `sentinel_prod`: don't touch them from here.
 
 ## Rules
@@ -34,6 +34,6 @@ folder. Paths:
 ## Commands
 - `npm run dev` (local, uses PGlite in `.data/` when `DATABASE_URL` is unset)
 - `npm run db:generate` after editing `lib/db/schema.ts`; `npm run db:migrate` to apply
-- `npm test`, `npm run check`
+- `npm test`, `npm run check`; `npm run e2e` (Playwright + axe on a fresh temporary database; PC only, needs `npx playwright install chromium` once)
 - Node 24 LTS. On the PC it's a portable copy: `C:\Users\14382\tools\node-v24.24.0-win-x64`
   (add it to PATH first). On the VM: `/home/ubuntu/tools/node/bin`.

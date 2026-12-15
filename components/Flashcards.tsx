@@ -88,7 +88,7 @@ export function Flashcards({ cards, topicId }: { cards: Card[]; topicId: string 
               {card.fr}
             </span>
             <span className="mt-2 text-slate-500">Say it: {card.pron}</span>
-            <span className="mt-4 text-sm text-slate-400">Tap to flip</span>
+            <span className="mt-4 text-sm text-slate-500">Tap to flip</span>
           </>
         )}
       </button>

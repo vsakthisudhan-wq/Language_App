@@ -1,21 +1,32 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
+  changePassword,
+  changePin,
   checkLogin,
+  confirmPassword,
   createFamily,
   createSession,
   deleteSession,
   setSessionMode,
+  signOutOtherSessions,
   unlockWithPin,
+  type PasswordCheck,
 } from "@/lib/auth/accounts";
 import { clearSessionCookie, getSession, requireParent, requireSession, setSessionCookie } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
+import { deleteFamily, resetLearningHistory, updateChildProfile } from "@/lib/family-data";
 import { ERROR_MESSAGES } from "@/lib/learning/answers";
 import { recordFlashcard, recordSpeaking, setSpeechRecognition, submitAnswer, toggleFavourite } from "@/lib/learning/progress";
 import { retryTest, setTestQuestionCount, startTest, submitTest, type SubmitResult } from "@/lib/learning/weekly";
 import {
   answerSchema,
+  changePasswordSchema,
+  changePinSchema,
+  childProfileSchema,
+  dangerSchema,
   itemKeySchema,
   loginSchema,
   pinSchema,
@@ -29,6 +40,8 @@ import {
 
 export interface FormState {
   error?: string;
+  /** Success message (settings forms). */
+  ok?: string;
 }
 
 export async function setupAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -173,4 +186,77 @@ export async function setSpeechRecognitionAction(formData: FormData): Promise<vo
   const session = await requireParent();
   await setSpeechRecognition(getDb(), session.childId, formData.get("on") === "yes");
   redirect("/parent#speaking");
+}
+
+// ---- Parent settings (Phase 6). All parent-only; IDs come from the session. ----
+
+const PASSWORD_MESSAGES: Record<Exclude<PasswordCheck, "ok">, string> = {
+  invalid: "That password is not right.",
+  locked: "Too many wrong passwords. Please wait 15 minutes and try again.",
+};
+
+function firstIssue(error: { issues: { message: string }[] }): FormState {
+  return { error: error.issues[0]?.message ?? "Please check the form." };
+}
+
+export async function updateChildAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const session = await requireParent();
+  const parsed = childProfileSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return firstIssue(parsed.error);
+  const saved = await updateChildProfile(getDb(), session.childId, {
+    displayName: parsed.data.childName,
+    timeZone: parsed.data.timeZone,
+  });
+  if (!saved) return { error: "Choose a time zone from the list." };
+  revalidatePath("/", "layout");
+  return { ok: "Saved." };
+}
+
+export async function changePinAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const session = await requireParent();
+  const parsed = changePinSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return firstIssue(parsed.error);
+  const result = await changePin(getDb(), session.parentId, parsed.data.password, parsed.data.pin);
+  return result === "ok" ? { ok: "PIN changed. Use the new PIN to leave child mode." } : { error: PASSWORD_MESSAGES[result] };
+}
+
+export async function changePasswordAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const session = await requireParent();
+  const parsed = changePasswordSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return firstIssue(parsed.error);
+  const result = await changePassword(getDb(), session.parentId, session.sessionId, parsed.data.current, parsed.data.password);
+  if (result !== "ok") return { error: PASSWORD_MESSAGES[result] };
+  revalidatePath("/parent/settings");
+  return { ok: "Password changed. Other devices (including your child's) have been signed out." };
+}
+
+export async function signOutOthersAction(): Promise<FormState> {
+  const session = await requireParent();
+  const n = await signOutOtherSessions(getDb(), session.parentId, session.sessionId);
+  revalidatePath("/parent/settings");
+  return { ok: n === 0 ? "No other devices were signed in." : `Signed out ${n} other ${n === 1 ? "device" : "devices"}.` };
+}
+
+export async function resetHistoryAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const session = await requireParent();
+  const parsed = dangerSchema("RESET").safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return firstIssue(parsed.error);
+  const db = getDb();
+  const check = await confirmPassword(db, session.parentId, parsed.data.password);
+  if (check !== "ok") return { error: PASSWORD_MESSAGES[check] };
+  await resetLearningHistory(db, session.childId);
+  revalidatePath("/", "layout");
+  return { ok: `${session.childName}'s learning history has been cleared.` };
+}
+
+export async function deleteEverythingAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const session = await requireParent();
+  const parsed = dangerSchema("DELETE").safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return firstIssue(parsed.error);
+  const db = getDb();
+  const check = await confirmPassword(db, session.parentId, parsed.data.password);
+  if (check !== "ok") return { error: PASSWORD_MESSAGES[check] };
+  await deleteFamily(db, session.parentId);
+  await clearSessionCookie();
+  redirect("/setup?deleted=1");
 }

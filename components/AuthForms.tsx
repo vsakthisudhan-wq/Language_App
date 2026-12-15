@@ -12,7 +12,7 @@ function ErrorText({ state }: { state: FormState }) {
   ) : null;
 }
 
-function Field({ label, children, help }: { label: string; children: React.ReactNode; help?: string }) {
+export function Field({ label, children, help }: { label: string; children: React.ReactNode; help?: string }) {
   return (
     <label className="block">
       <span className="mb-1 block font-semibold text-slate-700">{label}</span>

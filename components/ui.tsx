@@ -7,8 +7,8 @@ export const btn = {
   secondary:
     "inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-blue-200 bg-white px-5 py-3 font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50",
   success:
-    "inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50",
-  warn: "inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-5 py-3 font-semibold text-white hover:bg-amber-600 disabled:opacity-50",
+    "inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-5 py-3 font-semibold text-white hover:bg-emerald-800 disabled:opacity-50",
+  warn: "inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-700 px-5 py-3 font-semibold text-white hover:bg-amber-800 disabled:opacity-50",
 };
 
 export const input =

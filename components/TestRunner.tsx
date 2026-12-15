@@ -200,7 +200,7 @@ export function TestRunner({ attemptId, questions }: { attemptId: string; questi
           ) : q.type === "order" ? (
             <div>
               <div className="min-h-14 rounded-xl border-2 border-dashed border-slate-200 p-2 text-lg" aria-live="polite" lang="fr">
-                {order.length === 0 ? <span className="text-slate-400">Tap the words below</span> : answer}
+                {order.length === 0 ? <span className="text-slate-500">Tap the words below</span> : answer}
               </div>
               <div className="mt-3 flex flex-wrap gap-2" lang="fr">
                 {tiles.map((t, i) => (

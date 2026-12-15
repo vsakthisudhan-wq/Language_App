@@ -43,3 +43,7 @@ next-env.d.ts
 # local development database (PGlite)
 /.data/
 !.env.example
+
+# Playwright
+/test-results/
+/playwright-report/

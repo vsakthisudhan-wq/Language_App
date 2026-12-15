@@ -194,7 +194,7 @@ export function PracticeRunner({
                 aria-live="polite"
                 lang="fr"
               >
-                {picked.length === 0 ? <span className="text-slate-400">Tap the words below</span> : typed}
+                {picked.length === 0 ? <span className="text-slate-500">Tap the words below</span> : typed}
               </div>
               <div className="mt-3 flex flex-wrap gap-2" lang="fr">
                 {tiles.map((t, i) => (
