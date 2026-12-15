@@ -28,3 +28,9 @@ export const uuidSchema = z.uuid();
 export const weekStartSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const testAnswersSchema = z.array(z.string().max(1000)).max(60);
 export const testCountSchema = z.coerce.number().int().min(5).max(40);
+export const speakingSchema = z.object({
+  itemKey: itemKeySchema,
+  soundedRight: z.boolean(),
+  matched: z.number().int().min(0).max(100).optional(),
+  total: z.number().int().min(1).max(100).optional(),
+});

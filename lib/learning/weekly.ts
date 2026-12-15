@@ -49,7 +49,8 @@ export async function practisedItems(
       misses: sql<number>`coalesce(sum(case when ${attempts.correct} then 0 else 1 end), 0)::int`,
     })
     .from(attempts)
-    .where(and(eq(attempts.childId, childId), gte(attempts.localDate, from), lte(attempts.localDate, to)))
+    // Tests are written, so speaking self-ratings don't count as practice here.
+    .where(and(eq(attempts.childId, childId), gte(attempts.localDate, from), lte(attempts.localDate, to), ne(attempts.exerciseType, "speak")))
     .groupBy(attempts.itemKey)
     .orderBy(attempts.itemKey);
 }

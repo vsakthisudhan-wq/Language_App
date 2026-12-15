@@ -1,7 +1,7 @@
-import { and, desc, eq, gte, like, lte, notLike, sql } from "drizzle-orm";
+import { and, desc, eq, gte, like, lte, ne, notLike, sql } from "drizzle-orm";
 import { getItem, SECTIONS, TOPICS, topicItems } from "@/content";
 import type { Db } from "@/lib/db/connect";
-import { attempts, favourites, itemProgress } from "@/lib/db/schema";
+import { attempts, children, favourites, itemProgress } from "@/lib/db/schema";
 import type { CheckResult } from "./answers";
 import { lastNDates, localDate } from "./dates";
 import { exerciseFromId, gradeAnswer } from "./exercises";
@@ -11,6 +11,9 @@ import { MASTERED_BOX, nextBox } from "./leitner";
  * Saving answers and reading progress. Every function takes the childId from
  * the caller, which must get it from the session (lib/auth/dal.ts).
  */
+
+/** Attempts that are written answers or flashcards (not speaking self-ratings). */
+export const WRITTEN = ne(attempts.exerciseType, "speak");
 
 export interface Learner {
   childId: string;
@@ -31,6 +34,7 @@ async function saveAttempt(
     errorKind: string | null;
   },
   now: Date,
+  { updateProgress = true }: { updateProgress?: boolean } = {},
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.insert(attempts).values({
@@ -39,6 +43,7 @@ async function saveAttempt(
       localDate: localDate(now, learner.timeZone),
       createdAt: now,
     });
+    if (!updateProgress) return;
     const [existing] = await tx
       .select()
       .from(itemProgress)
@@ -130,6 +135,94 @@ export async function recordFlashcard(db: Db, learner: Learner, itemKey: string,
   return true;
 }
 
+/**
+ * Speaking practice: saves the child's own rating ("sounded right" / "practise
+ * again") and, if speech recognition was used, only how many words it heard.
+ * No recording and no transcript is saved. Speaking doesn't move Leitner boxes
+ * (those track written answers).
+ */
+export async function recordSpeaking(
+  db: Db,
+  learner: Learner,
+  itemKey: string,
+  result: { soundedRight: boolean; matched?: number; total?: number },
+  now = new Date(),
+): Promise<boolean> {
+  const item = getItem(itemKey);
+  if (!item || (item.kind !== "vocab" && item.kind !== "sentence")) return false;
+  // Word counts only count if the parent turned word checking on.
+  const checked =
+    result.matched !== undefined &&
+    result.total !== undefined &&
+    result.total > 0 &&
+    result.matched <= result.total &&
+    (await getSpeechRecognition(db, learner.childId));
+  await saveAttempt(
+    db,
+    learner,
+    {
+      itemKey,
+      topicId: item.topicId,
+      exerciseType: "speak",
+      prompt: item.item.fr,
+      expected: item.item.fr,
+      givenAnswer: `${result.soundedRight ? "sounded right" : "needs more practice"}${checked ? ` (heard ${result.matched} of ${result.total} words)` : ""}`,
+      correct: result.soundedRight,
+      errorKind: result.soundedRight ? null : "self-marked",
+    },
+    now,
+    { updateProgress: false },
+  );
+  return true;
+}
+
+/**
+ * Weak spots: items most often missed in written practice over the last 14
+ * days (not speaking self-ratings, not reading questions, which need their text).
+ */
+export async function getWeakItemKeys(db: Db, learner: Learner, now = new Date(), limit = 10): Promise<string[]> {
+  const since = lastNDates(localDate(now, learner.timeZone), 14)[0];
+  const rows = await db
+    .select({ itemKey: attempts.itemKey, misses: sql<number>`count(*)::int` })
+    .from(attempts)
+    .where(
+      and(
+        eq(attempts.childId, learner.childId),
+        eq(attempts.correct, false),
+        gte(attempts.localDate, since),
+        ne(attempts.exerciseType, "speak"),
+        notLike(attempts.itemKey, "reading:%"),
+      ),
+    )
+    .groupBy(attempts.itemKey)
+    .orderBy(desc(sql`count(*)`), attempts.itemKey)
+    .limit(limit);
+  return rows.map((r) => r.itemKey).filter((k) => getItem(k));
+}
+
+/** Speaking activity for the parent dashboard. */
+export async function speakingStats(db: Db, learner: Learner, now = new Date()) {
+  const since = lastNDates(localDate(now, learner.timeZone), 7)[0];
+  const [row] = await db
+    .select({
+      total: sql<number>`count(*)::int`,
+      week: sql<number>`coalesce(sum(case when ${attempts.localDate} >= ${since} then 1 else 0 end), 0)::int`,
+      right: sql<number>`coalesce(sum(case when ${attempts.correct} then 1 else 0 end), 0)::int`,
+    })
+    .from(attempts)
+    .where(and(eq(attempts.childId, learner.childId), eq(attempts.exerciseType, "speak")));
+  return { total: row?.total ?? 0, lastWeek: row?.week ?? 0, soundedRight: row?.right ?? 0 };
+}
+
+export async function getSpeechRecognition(db: Db, childId: string): Promise<boolean> {
+  const [row] = await db.select({ on: children.speechRecognition }).from(children).where(eq(children.id, childId));
+  return row?.on ?? false;
+}
+
+export async function setSpeechRecognition(db: Db, childId: string, on: boolean): Promise<void> {
+  await db.update(children).set({ speechRecognition: on }).where(eq(children.id, childId));
+}
+
 export async function toggleFavourite(db: Db, childId: string, itemKey: string): Promise<boolean> {
   if (!getItem(itemKey)) return false;
   const deleted = await db
@@ -204,7 +297,8 @@ export async function getOverview(db: Db, learner: Learner, now = new Date()): P
       days: sql<number>`count(distinct ${attempts.localDate})::int`,
     })
     .from(attempts)
-    .where(eq(attempts.childId, childId));
+    // Written answers and flashcards only: speaking self-ratings are shown separately.
+    .where(and(eq(attempts.childId, childId), WRITTEN));
 
   const daily = await db
     .select({
@@ -213,7 +307,7 @@ export async function getOverview(db: Db, learner: Learner, now = new Date()): P
       correct: sql<number>`coalesce(sum(case when ${attempts.correct} then 1 else 0 end), 0)::int`,
     })
     .from(attempts)
-    .where(and(eq(attempts.childId, childId), gte(attempts.localDate, days[0])))
+    .where(and(eq(attempts.childId, childId), gte(attempts.localDate, days[0]), WRITTEN))
     .groupBy(attempts.localDate);
   const dailyMap = new Map(daily.map((d) => [d.date, d]));
 
@@ -224,7 +318,7 @@ export async function getOverview(db: Db, learner: Learner, now = new Date()): P
       correct: sql<number>`coalesce(sum(case when ${attempts.correct} then 1 else 0 end), 0)::int`,
     })
     .from(attempts)
-    .where(eq(attempts.childId, childId))
+    .where(and(eq(attempts.childId, childId), WRITTEN))
     .groupBy(attempts.topicId);
   const topicAttemptMap = new Map(byTopicAttempts.map((t) => [t.topicId, t]));
 
@@ -233,7 +327,7 @@ export async function getOverview(db: Db, learner: Learner, now = new Date()): P
   const misses = await db
     .select({ itemKey: attempts.itemKey, misses: sql<number>`count(*)::int` })
     .from(attempts)
-    .where(and(eq(attempts.childId, childId), eq(attempts.correct, false), gte(attempts.localDate, twoWeeks)))
+    .where(and(eq(attempts.childId, childId), eq(attempts.correct, false), gte(attempts.localDate, twoWeeks), WRITTEN))
     .groupBy(attempts.itemKey)
     .orderBy(desc(sql`count(*)`), attempts.itemKey)
     .limit(8);

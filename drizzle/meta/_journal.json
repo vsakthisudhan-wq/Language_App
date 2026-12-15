@@ -15,6 +15,13 @@
       "when": 1797294693058,
       "tag": "0001_weekly_tests",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797295562213,
+      "tag": "0002_speech_setting",
+      "breakpoints": true
     }
   ]
 }

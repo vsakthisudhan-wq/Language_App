@@ -1,0 +1,19 @@
+# A second Tailscale node, "frenchlearn", used only as the HTTPS front door of the
+# French app (https://frenchlearn.<tailnet>.ts.net). It runs in userspace mode with
+# its own state, socket and port, so the VM's main Tailscale node (sentinel-dev,
+# used by Sentinel) is not touched. Its HTTPS proxy forwards to 127.0.0.1:3000.
+# Setup steps: docs/ARCHITECTURE.md, "Running it".
+[Unit]
+Description=Tailscale node "frenchlearn" (HTTPS for the French app)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/sbin/tailscaled --tun=userspace-networking --port=41642 --statedir=/var/lib/tailscale-frenchlearn --socket=/run/tailscale-frenchlearn/tailscaled.sock
+StateDirectory=tailscale-frenchlearn
+RuntimeDirectory=tailscale-frenchlearn
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

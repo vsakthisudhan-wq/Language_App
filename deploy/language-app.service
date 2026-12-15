@@ -1,11 +1,12 @@
 # systemd unit for the DEV VM. Install:
 #   sudo cp deploy/language-app.service /etc/systemd/system/ && sudo systemctl daemon-reload
 #   sudo systemctl enable --now language-app
-# Listens only on the VM's Tailscale IP, so it is reachable from the family's Tailscale devices
-# and not from the public internet. Settings come from .env.local (see .env.example).
+# Listens only on 127.0.0.1. The family reaches it at https://frenchlearn.<tailnet>.ts.net through
+# the "frenchlearn" Tailscale node (deploy/tailscale-frenchlearn.service), so it is never open to
+# the public internet. Settings come from .env.local (see .env.example).
 [Unit]
 Description=Allons-y French learning app (DEV)
-After=network-online.target tailscaled.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
@@ -15,8 +16,7 @@ WorkingDirectory=/home/ubuntu/Language_App
 Environment=NODE_ENV=production
 Environment=NEXT_TELEMETRY_DISABLED=1
 Environment=PATH=/home/ubuntu/tools/node/bin:/usr/bin:/bin
-# Refuses to start (and retries) until Tailscale has an IP, so it never listens on all interfaces.
-ExecStart=/bin/sh -c 'ip=$(tailscale ip -4 | head -n1); [ -n "$ip" ] || exit 1; exec node node_modules/next/dist/bin/next start -p 3000 -H "$ip"'
+ExecStart=/home/ubuntu/tools/node/bin/node node_modules/next/dist/bin/next start -p 3000 -H 127.0.0.1
 Restart=always
 RestartSec=10
 MemoryMax=1200M

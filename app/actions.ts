@@ -12,7 +12,7 @@ import {
 import { clearSessionCookie, getSession, requireParent, requireSession, setSessionCookie } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
 import { ERROR_MESSAGES } from "@/lib/learning/answers";
-import { recordFlashcard, submitAnswer, toggleFavourite } from "@/lib/learning/progress";
+import { recordFlashcard, recordSpeaking, setSpeechRecognition, submitAnswer, toggleFavourite } from "@/lib/learning/progress";
 import { retryTest, setTestQuestionCount, startTest, submitTest, type SubmitResult } from "@/lib/learning/weekly";
 import {
   answerSchema,
@@ -20,6 +20,7 @@ import {
   loginSchema,
   pinSchema,
   setupSchema,
+  speakingSchema,
   testAnswersSchema,
   testCountSchema,
   uuidSchema,
@@ -152,4 +153,24 @@ export async function setTestCountAction(formData: FormData): Promise<void> {
   const count = testCountSchema.safeParse(formData.get("count"));
   if (count.success) await setTestQuestionCount(getDb(), session.childId, count.data);
   redirect("/parent");
+}
+
+export async function speakingAction(input: {
+  itemKey: string;
+  soundedRight: boolean;
+  matched?: number;
+  total?: number;
+}): Promise<boolean> {
+  const session = await getSession();
+  if (!session) return false;
+  const parsed = speakingSchema.safeParse(input);
+  if (!parsed.success) return false;
+  const { itemKey, ...result } = parsed.data;
+  return recordSpeaking(getDb(), session, itemKey, result);
+}
+
+export async function setSpeechRecognitionAction(formData: FormData): Promise<void> {
+  const session = await requireParent();
+  await setSpeechRecognition(getDb(), session.childId, formData.get("on") === "yes");
+  redirect("/parent#speaking");
 }

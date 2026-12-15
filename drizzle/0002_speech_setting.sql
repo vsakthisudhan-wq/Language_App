@@ -1,0 +1,1 @@
+ALTER TABLE "children" ADD COLUMN "speech_recognition" boolean DEFAULT false NOT NULL;

@@ -275,3 +275,12 @@ export function quizExercises(itemKeys: string[]): Exercise[] {
     .map((key) => buildExercise("quiz", key)?.exercise)
     .filter((e): e is Exercise => Boolean(e));
 }
+
+/** Practice from a given list of items (weak spots), in that order. */
+export function exercisesForKeys(itemKeys: string[], seed: string): Exercise[] {
+  return itemKeys.flatMap((key) => {
+    const item = getItem(key);
+    const ex = item ? buildExercise(typeFor(item, seed), key)?.exercise : undefined;
+    return ex ? [ex] : [];
+  });
+}

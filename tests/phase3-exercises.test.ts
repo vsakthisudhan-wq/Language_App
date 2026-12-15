@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getItem, grammarKey, readingKey, verbKey, VOCAB, vocabKey } from "@/content";
 import { checkAnswer } from "@/lib/learning/answers";
-import { buildExercise, buildPracticeSet, exerciseFromId, gradeAnswer, missingLetters, quizExercises } from "@/lib/learning/exercises";
+import { buildExercise, buildPracticeSet, exerciseFromId, exercisesForKeys, gradeAnswer, missingLetters, quizExercises } from "@/lib/learning/exercises";
 
 describe("missing letters", () => {
   it("never hides the article, hides at least one letter, and is repeatable", () => {
@@ -124,5 +124,14 @@ describe("quiz exercises", () => {
     const all = new Set<string>();
     for (let i = 0; i < 10; i++) for (const e of buildPracticeSet("food", [], new Date(), `s${i}`)) all.add(e.type);
     for (const t of ["en-fr", "listen", "letters"]) expect(all.has(t), t).toBe(true);
+  });
+});
+
+describe("weak-spot practice", () => {
+  it("builds one exercise per known item, in the given order", () => {
+    const list = exercisesForKeys([verbKey("avoir", 1), "vocab:gone", grammarKey("articles", "2"), vocabKey("fa-mere")], "s");
+    expect(list.map((e) => e.itemKey)).toEqual([verbKey("avoir", 1), grammarKey("articles", "2"), vocabKey("fa-mere")]);
+    expect(list[0].type).toBe("conj");
+    expect(list[1].type).toBe("quiz");
   });
 });

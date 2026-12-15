@@ -1,9 +1,9 @@
-import { enterChildModeAction, logoutAction, setTestCountAction } from "@/app/actions";
+import { enterChildModeAction, logoutAction, setSpeechRecognitionAction, setTestCountAction } from "@/app/actions";
 import { CategoryBars, WeeklyScoreChart } from "@/components/TestCharts";
 import { Card, PageTitle, ProgressBar, btn, percent } from "@/components/ui";
 import { requireParent } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
-import { getOverview } from "@/lib/learning/progress";
+import { getOverview, getSpeechRecognition, speakingStats } from "@/lib/learning/progress";
 import {
   getTestQuestionCount,
   overallCategoryScores,
@@ -22,6 +22,7 @@ const TYPE_LABELS: Record<string, string> = {
   letters: "Missing letters",
   conj: "Verb form",
   quiz: "Quiz",
+  speak: "Speaking",
 };
 
 function Stat({ label, value }: { label: string; value: string | number }) {
@@ -36,11 +37,13 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 export default async function ParentDashboard() {
   const session = await requireParent();
   const db = getDb();
-  const [o, history, categories, testCount] = await Promise.all([
+  const [o, history, categories, testCount, speaking, recognition] = await Promise.all([
     getOverview(db, session),
     testHistory(db, session.childId),
     overallCategoryScores(db, session.childId),
     getTestQuestionCount(db, session.childId),
+    speakingStats(db, session),
+    getSpeechRecognition(db, session.childId),
   ]);
   const weeks = weeklyScores(history);
   const maxDay = Math.max(1, ...o.last7.map((d) => d.attempts));
@@ -245,8 +248,36 @@ export default async function ParentDashboard() {
         </form>
       </Card>
 
+      <Card className="mt-5">
+        <h2 id="speaking" className="mb-3 text-lg font-bold">
+          Speaking
+        </h2>
+        <p className="text-slate-700">
+          {speaking.total === 0
+            ? "No speaking practice yet."
+            : `Practised aloud: ${speaking.lastWeek} in the last 7 days, ${speaking.total} in all. Rated "sounded right" by ${session.childName}: ${speaking.soundedRight} of ${speaking.total}.`}
+        </p>
+        <div className="mt-4 rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
+          <p className="font-semibold">“Check my words” (speech recognition): {recognition ? "ON" : "OFF"}</p>
+          <p className="mt-1">
+            Recordings made in speaking practice stay on the device and are never saved or uploaded by this app.
+            “Check my words” is different: it uses the browser&apos;s speech recognition, which sends the voice
+            to the browser maker to turn it into text: Google for Chrome on computers and Android, Apple for every
+            browser on iPhone and iPad and for Safari on Mac, Microsoft for Edge. Firefox has no speech
+            recognition, so the button doesn&apos;t appear there. Their privacy terms apply. The app keeps only how
+            many words were recognised, never the audio or the text. It can&apos;t judge pronunciation exactly.
+          </p>
+          <form action={setSpeechRecognitionAction} className="mt-3">
+            <input type="hidden" name="on" value={recognition ? "no" : "yes"} />
+            <button className={recognition ? btn.secondary : btn.primary}>
+              {recognition ? "Turn word checking off" : "Turn word checking on"}
+            </button>
+          </form>
+        </div>
+      </Card>
+
       <p className="mt-6 text-sm text-slate-500">
-        Coming next: targeted practice for weak topics, speaking practice, and
+        Coming next: more topics, a full settings page, and
         data export/deletion.
       </p>
     </main>

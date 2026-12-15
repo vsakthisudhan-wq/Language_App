@@ -45,9 +45,24 @@ The original brief (Next.js + Neon + Vercel, phased plan) is the source of the r
 - **Grading on the server:** the client only gets prompts; `checkAnswerAction` rebuilds the exercise
   from its ID and checks the answer. Unknown or malformed IDs are refused.
 - **Headers:** no `X-Powered-By`; `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`,
-  camera/mic/location disabled. `robots: noindex`.
-- **Privacy:** no email or other data for the child; no ads, social features or recordings.
-  Audio uses the browser's built-in voice (nothing sent by the app).
+  camera and location disabled, microphone allowed for this site only (`microphone=(self)`, for
+  speaking practice). `robots: noindex`.
+- **Privacy:** no email or other data for the child; no ads or social features.
+  Listening audio uses the browser's built-in voice (nothing sent by the app).
+- **Speaking and third-party processing** (Phase 5, decided by the user 2026-12-14):
+  - Recording: the browser's MediaRecorder; the recording lives only in the page's memory, can be
+    played back, and is thrown away on the next word or when leaving. Never uploaded or saved.
+    The microphone is released after each recording, on errors and when leaving the page.
+  - "Check my words" (speech recognition) is **off by default**; only the parent can turn it on
+    (dashboard, with a notice). When on, the browser sends the voice to its maker's speech
+    service: Google (Chrome on computers and Android), Apple (every browser on iPhone/iPad, Safari
+    on Mac), Microsoft (Edge). Firefox has none. Their privacy terms apply.
+  - Saved: only the child's self-rating and, if word checking is on, how many words were
+    recognised ("heard 3 of 4 words"). Never audio or the recognised text. The server ignores word
+    counts when the setting is off.
+  - Speaking self-ratings are kept apart from written results: not in accuracy, revision lists,
+    weak spots or weekly tests, and they don't move Leitner boxes. The dashboard shows them separately.
+  - The microphone needs a secure page (HTTPS or localhost): see "Running it".
 
 ## 3. Data model (`lib/db/schema.ts`)
 
@@ -59,6 +74,7 @@ The original brief (Next.js + Neon + Vercel, phased plan) is the source of the r
   history survives content edits.
 - `item_progress` - Leitner state per child and item: box, times_seen, times_correct, last_seen_at, due_at.
 - `favourites` - child_id + item_key.
+- `children.speech_recognition` - parent opt-in for "Check my words" (default false).
 - `children.test_question_count` - questions per weekly test (parent setting, 5-40, default 20).
 - `weekly_tests` (Phase 4) - child_id, week_start (Monday), covered_until (last local date
   included), questions (jsonb: each exercise as shown plus its answer key, explanation, skill
@@ -117,6 +133,8 @@ All child tables cascade-delete with the parent (needed later for "delete our da
     (new attempt, same questions) and "review my mistakes". History keeps every try. The chart shows
     the first try per week (retries come after seeing the corrections, so "best" would be about
     100%); the tables also show best and latest.
+- **Weak spots** (Phase 5): the up to 10 items most often missed in written practice in the last
+  14 days (not reading questions, not speaking), practised with the usual exercise types.
 - **Dates:** `local_date` uses the child's time zone, so a late-evening answer counts for that day.
 
 ## 5. Content
@@ -137,8 +155,23 @@ the content** (see open items).
 - Local: `npm install`, `npm run db:migrate`, `npm run dev`.
 - Checks: `npm run check` (lint, typecheck, tests, build).
 - DEV VM: `bash scripts/deploy_vm.sh` on the VM (stops the app, installs, builds, migrates, starts it
-  again even if a step fails). App at `http://<VM Tailscale IP>:3000`. The service refuses to start
-  until Tailscale has an IP, so it never listens on the public interface.
+  again even if a step fails).
+- HTTPS address (since Phase 5): **https://frenchlearn.tail55542c.ts.net**, reachable only from the
+  family's Tailscale devices. The app listens on 127.0.0.1:3000 only (`deploy/language-app.service`).
+  A second Tailscale node, `frenchlearn` (`deploy/tailscale-frenchlearn.service`: userspace mode, own
+  state in /var/lib/tailscale-frenchlearn, socket /run/tailscale-frenchlearn/tailscaled.sock, port
+  41642), runs `tailscale serve` with a Tailscale HTTPS certificate in front of it. The VM's main
+  Tailscale node (sentinel-dev, used by Sentinel) is not changed. MagicDNS and HTTPS certificates
+  must be on for the tailnet (they are, checked 2026-12-14). The certificate puts the name
+  frenchlearn.tail55542c.ts.net in public certificate logs (the name only; the site stays private).
+  One-time setup on the VM:
+  1. `sudo cp deploy/tailscale-frenchlearn.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now tailscale-frenchlearn`
+  2. `sudo tailscale --socket=/run/tailscale-frenchlearn/tailscaled.sock up --hostname=frenchlearn`
+     and the user opens the login link it prints to add the node to the tailnet (optionally turn off
+     key expiry for it in the Tailscale admin console).
+  3. `sudo tailscale --socket=/run/tailscale-frenchlearn/tailscaled.sock serve --bg --https=443 http://127.0.0.1:3000`
+  4. Install the new `deploy/language-app.service`, set `COOKIE_SECURE=true` in `.env.local`, deploy.
+  5. Check over HTTPS: log in and submit a form (Next.js checks the request origin for server actions).
 - Neon: create a project with `dev` and `main` branches; put the `dev` connection string in the VM's
   `.env.local` as `DATABASE_URL`, then deploy (migrations run against Neon). Data already in the
   VM's PGlite is not copied automatically.
@@ -164,8 +197,8 @@ the content** (see open items).
 | 2 | Vocabulary (flashcards, search, favourites, audio), sentences, typed practice, saved history | Done 2026-12-12 (6 topics) |
 | 3 | Verbs and grammar lessons, reading passages, writing exercises | Done 2026-12-12 (15 verbs, 6 lessons, 4 passages) |
 | 4 | Weekly tests (from practised content, immutable snapshots, retries, charts) | Done 2026-12-14 |
-| 5 | Targeted practice for weak topics, speaking practice (microphone, opt-in) | Next |
-| 6 | Parent settings, data export and deletion, accessibility checks, Playwright e2e | Planned |
+| 5 | Targeted practice for weak topics, speaking practice (microphone, opt-in) | Done 2026-12-14 |
+| 6 | Parent settings, data export and deletion, accessibility checks, Playwright e2e | Next |
 | 7 | Production: Vercel + Neon main, after the user's approval | Planned |
 
 More content (16 topics, 4+ weeks) grows alongside phases 3-4.
@@ -174,7 +207,8 @@ More content (16 topics, 4+ weeks) grows alongside phases 3-4.
 
 - The user creates the Neon project and adds `DATABASE_URL` on the VM (Claude must not create accounts).
 - Have a French speaker or teacher review `content/data.ts`, `verbs.ts`, `grammar.ts`, `reading.ts`.
-- Weekly tests have no speaking questions yet (Phase 5).
+- Weekly tests have no speaking questions (speaking is self-rated, so it isn't scored in tests).
+- Weak spots rank by misses in 14 days, even if the item was answered right since.
 - Free writing with corrections (short paragraphs) is not done: it needs a teacher or an AI checker.
   Writing practice today = English→French, dictation, missing letters, verb forms, typed quiz answers.
 - Browser speech voices differ by device; iPhone/iPad have good French voices, some Windows PCs
@@ -224,3 +258,17 @@ More content (16 topics, 4+ weeks) grows alongside phases 3-4.
   each new question and to "Hand in". Re-review: guarded a rare race when opening a try, home card
   shows "done today". Accepted: answers of a try never handed in stay in that browser's storage.
   130 tests.
+- **2026-12-14** Phase 5: speaking and weak spots. Speaking page per topic (listen, slow listen,
+  record and play back on the device, self-rating, optional "Check my words" with recognised words
+  highlighted and a pronunciation disclaimer; fallbacks for plain http, missing APIs, blocked or
+  missing microphone and recognition errors). Parent opt-in switch with a privacy notice and
+  speaking activity on the dashboard. "My weak spots" practice. Migration `0002_speech_setting`
+  (one column, default off). HTTPS through a separate Tailscale node `frenchlearn`; the app now
+  listens on 127.0.0.1 only. Sub-agent review fixes: the microphone is closed after a recorder error,
+  a double tap, or leaving the page while the browser asks; speaking self-ratings kept out of written
+  accuracy, revision lists and weekly tests; the server ignores word counts when the setting is off;
+  number words match digits ("quatre" = "4"); notice names Google, Apple and Microsoft and says
+  Firefox has none; Safari recording type, "didn't catch that" message, one recognition at a time,
+  live region for results, "Needs more practice" wording. Re-review: no stale "didn't catch that"
+  after moving on. Known: days with only speaking don't count as active days in the written stats;
+  compound numbers (dix-sept) don't match digits. 152 tests.

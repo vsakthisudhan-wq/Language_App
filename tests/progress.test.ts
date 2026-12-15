@@ -1,6 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { attempts, itemProgress } from "@/lib/db/schema";
-import { countDue, getFavourites, getLastAnswers, getOverview, recordFlashcard, submitAnswer, toggleFavourite } from "@/lib/learning/progress";
+import {
+  countDue,
+  getFavourites,
+  getLastAnswers,
+  getOverview,
+  getSpeechRecognition,
+  getWeakItemKeys,
+  recordFlashcard,
+  recordSpeaking,
+  setSpeechRecognition,
+  speakingStats,
+  submitAnswer,
+  toggleFavourite,
+} from "@/lib/learning/progress";
+import { practisedItems } from "@/lib/learning/weekly";
 import { insertFamily, testDb } from "./helpers/db";
 
 let t: Awaited<ReturnType<typeof testDb>>;
@@ -219,5 +233,81 @@ describe("phase 3: quizzes and verbs", () => {
     const verbs = o.topics.find((x) => x.topicId === "verbs");
     expect(verbs).toMatchObject({ itemsSeen: 1, attempts: 1, correct: 0, totalItems: 90 });
     expect(o.topics.find((x) => x.topicId === "reading")).toMatchObject({ itemsSeen: 1 });
+  });
+});
+
+describe("phase 5: speaking and weak spots", () => {
+  it("saves a speaking self-rating without the audio or transcript, and doesn't move boxes", async () => {
+    const { childId } = await insertFamily(t.db, "s@example.com");
+    const learner = { childId, timeZone: TZ };
+    await setSpeechRecognition(t.db, childId, true);
+    expect(await recordSpeaking(t.db, learner, "vocab:fa-mere", { soundedRight: true, matched: 1, total: 2 })).toBe(true);
+    expect(await recordSpeaking(t.db, learner, "sentence:co-s1", { soundedRight: false })).toBe(true);
+    const rows = await t.db.select().from(attempts).orderBy(attempts.createdAt);
+    expect(rows.map((r) => [r.exerciseType, r.givenAnswer, r.correct])).toEqual([
+      ["speak", "sounded right (heard 1 of 2 words)", true],
+      ["speak", "needs more practice", false],
+    ]);
+    expect(await t.db.select().from(itemProgress)).toHaveLength(0);
+  });
+
+  it("only accepts words and sentences, and ignores impossible word counts", async () => {
+    const { childId } = await insertFamily(t.db, "s2@example.com");
+    const learner = { childId, timeZone: TZ };
+    expect(await recordSpeaking(t.db, learner, "verb:parler-0", { soundedRight: true })).toBe(false);
+    expect(await recordSpeaking(t.db, learner, "grammar:articles-1", { soundedRight: true })).toBe(false);
+    expect(await recordSpeaking(t.db, learner, "vocab:nope", { soundedRight: true })).toBe(false);
+    await recordSpeaking(t.db, learner, "vocab:fa-mere", { soundedRight: true, matched: 5, total: 2 });
+    const [row] = await t.db.select().from(attempts);
+    expect(row.givenAnswer).toBe("sounded right");
+  });
+
+  it("ignores word counts when the parent hasn't turned word checking on", async () => {
+    const { childId } = await insertFamily(t.db, "s3@example.com");
+    await recordSpeaking(t.db, { childId, timeZone: TZ }, "vocab:fa-mere", { soundedRight: true, matched: 2, total: 2 });
+    const [row] = await t.db.select().from(attempts);
+    expect(row.givenAnswer).toBe("sounded right");
+  });
+
+  it("keeps speaking self-ratings out of written accuracy, revision lists and weekly tests", async () => {
+    const { childId } = await insertFamily(t.db, "s4@example.com");
+    const learner = { childId, timeZone: TZ };
+    const now = new Date("2026-12-14T15:00:00Z");
+    await submitAnswer(t.db, learner, "en-fr|vocab:fa-pere", "le père", now);
+    await recordSpeaking(t.db, learner, "vocab:fa-mere", { soundedRight: false }, now);
+    const o = await getOverview(t.db, learner, now);
+    expect(o).toMatchObject({ totalAttempts: 1, totalCorrect: 1, activeDays: 1 });
+    expect(o.needsRevision).toEqual([]);
+    expect(o.last7.at(-1)).toMatchObject({ attempts: 1, correct: 1 });
+    expect(o.topics.find((x) => x.topicId === "family")).toMatchObject({ attempts: 1, correct: 1 });
+    expect(o.recent.map((r) => r.exerciseType).sort()).toEqual(["en-fr", "speak"]);
+    expect((await practisedItems(t.db, childId, "2026-12-14", "2026-12-14")).map((p) => p.itemKey)).toEqual(["vocab:fa-pere"]);
+  });
+
+  it("finds weak spots from written misses in the last 14 days only", async () => {
+    const { childId } = await insertFamily(t.db, "w@example.com");
+    const learner = { childId, timeZone: TZ };
+    const now = new Date("2026-12-14T15:00:00Z");
+    const old = new Date("2026-11-20T15:00:00Z");
+    await submitAnswer(t.db, learner, "en-fr|vocab:fa-mere", "x", now);
+    await submitAnswer(t.db, learner, "en-fr|vocab:fa-mere", "y", now);
+    await submitAnswer(t.db, learner, "en-fr|vocab:fa-pere", "x", now);
+    await submitAnswer(t.db, learner, "en-fr|vocab:fa-soeur", "x", old);
+    await submitAnswer(t.db, learner, "quiz|reading:lea-1", "8", now);
+    await recordSpeaking(t.db, learner, "vocab:fa-oncle", { soundedRight: false }, now);
+    await submitAnswer(t.db, learner, "en-fr|vocab:fa-tante", "la tante", now);
+    expect(await getWeakItemKeys(t.db, learner, now)).toEqual(["vocab:fa-mere", "vocab:fa-pere"]);
+  });
+
+  it("counts speaking activity and keeps word checking off until the parent turns it on", async () => {
+    const { childId } = await insertFamily(t.db, "a2@example.com");
+    const learner = { childId, timeZone: TZ };
+    expect(await getSpeechRecognition(t.db, childId)).toBe(false);
+    await setSpeechRecognition(t.db, childId, true);
+    expect(await getSpeechRecognition(t.db, childId)).toBe(true);
+    const now = new Date("2026-12-14T15:00:00Z");
+    await recordSpeaking(t.db, learner, "vocab:fa-mere", { soundedRight: true }, now);
+    await recordSpeaking(t.db, learner, "vocab:fa-pere", { soundedRight: false }, new Date("2026-11-01T15:00:00Z"));
+    expect(await speakingStats(t.db, learner, now)).toEqual({ total: 2, lastWeek: 1, soundedRight: 1 });
   });
 });

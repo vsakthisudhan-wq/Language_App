@@ -8,6 +8,7 @@ const NAV = [
   { href: "/learn/verbs", label: "Verbs", emoji: "🔤" },
   { href: "/learn/grammar", label: "Grammar", emoji: "🧩" },
   { href: "/learn/reading", label: "Reading", emoji: "📖" },
+  { href: "/learn/speaking", label: "Speaking", emoji: "🎤" },
   { href: "/learn/practice", label: "Practice", emoji: "✏️" },
   { href: "/learn/tests", label: "Weekly test", emoji: "📝" },
   { href: "/learn/progress", label: "My progress", emoji: "🌟" },

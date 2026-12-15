@@ -58,6 +58,11 @@ export const children = pgTable(
     timeZone: text("time_zone").notNull().default("America/Toronto"),
     /** Questions in a weekly test (parent setting). */
     testQuestionCount: integer("test_question_count").notNull().default(20),
+    /**
+     * Parent opt-in: speaking practice may use the browser's speech recognition
+     * (Chrome sends the voice to Google, Safari to Apple). Off by default.
+     */
+    speechRecognition: boolean("speech_recognition").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("children_parent_idx").on(t.parentId)],

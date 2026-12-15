@@ -40,7 +40,7 @@ export default async function LearnHome() {
       <Card className="bg-gradient-to-br from-blue-50 to-white">
         <h2 className="mb-2 text-xl font-bold">Today&apos;s plan</h2>
         <ol className="mb-4 list-inside list-decimal space-y-1 text-slate-700">
-          {due > 0 ? <li>Review {due} things you are learning</li> : null}
+          {due > 0 ? <li>Review {due} {due === 1 ? "thing" : "things"} you are learning</li> : null}
           {nextTopic && nextTopic.unseen > 0 ? (
             <li>
               Learn new words: {nextTopic.t.emoji} {nextTopic.t.name}
