@@ -59,6 +59,14 @@ The original brief (Next.js + Neon + Vercel, phased plan) is the source of the r
   history survives content edits.
 - `item_progress` - Leitner state per child and item: box, times_seen, times_correct, last_seen_at, due_at.
 - `favourites` - child_id + item_key.
+- `children.test_question_count` - questions per weekly test (parent setting, 5-40, default 20).
+- `weekly_tests` (Phase 4) - child_id, week_start (Monday), covered_until (last local date
+  included), questions (jsonb: each exercise as shown plus its answer key, explanation, skill
+  category and, for reading, the passage). Written once, never updated. Unique on
+  (child_id, week_start, covered_until).
+- `test_attempts` - test_id, child_id, started_at, submitted_at (set once), score_halves, max_score,
+  answers (jsonb: given, credit, error kind, expected). One row per try; retries add rows. At most
+  one unfinished try per test (partial unique index).
 All child tables cascade-delete with the parent (needed later for "delete our data").
 
 ## 4. Learning logic
@@ -86,6 +94,29 @@ All child tables cascade-delete with the parent (needed later for "delete our da
   lesson and reading lists show the latest answer per question (from `attempts`).
 - **Missing letters:** about a third of the letters are hidden, never the article; the pattern is
   derived from the exercise ID, so the server rebuilds the same prompt when checking.
+- **Weekly tests** (`weekly.ts`, Phase 4):
+  - Weeks run Monday-Sunday in the child's local dates. A test can be taken for this week (covering
+    practice up to today) or last week. Only items practised that week (any answer or flashcard)
+    are used, and at least 5 are needed.
+  - Questions: up to the parent's count; skills take turns (vocabulary, listening, sentences, verbs,
+    grammar, reading) and items missed that week come first. Reading questions carry their passage.
+  - The questions and answer keys are saved when the test is made. Starting again later the same
+    week, after the covered day moved on, makes a new saved version; old results never change.
+  - The browser gets only what is shown (type, instruction, prompt, hint, tiles, choices, passage):
+    no answer keys, explanations or item IDs (some IDs spell the French word). Exception: listening
+    questions send their French text, because the browser's voice reads it. Answers in progress are
+    kept in the browser per attempt (localStorage) and removed when handed in.
+  - An unfinished try is always continued, even on a later day, before any new version is made.
+  - Open book by design: the Words, Sentences and Practice pages stay usable during a test. For a
+    Grade 6 learner at home this is acceptable; locking them would need a "test mode" (not planned).
+    Handing in is graded on the server from the saved copy, once: `submitted_at` is set with
+    `WHERE submitted_at IS NULL`, so a double click or second tab changes nothing.
+  - Points: 1 right, ½ for an accent-only or article slip, 0 wrong or no answer.
+  - Missed items (not reading) go back to box 1, due now, so they appear in Review.
+  - Results: score, skill breakdown, every answer with correction and explanation, "try again"
+    (new attempt, same questions) and "review my mistakes". History keeps every try. The chart shows
+    the first try per week (retries come after seeing the corrections, so "best" would be about
+    100%); the tables also show best and latest.
 - **Dates:** `local_date` uses the child's time zone, so a late-evening answer counts for that day.
 
 ## 5. Content
@@ -132,8 +163,8 @@ the content** (see open items).
 | 1 | App, layouts, DB + migrations, parent login, child mode + PIN, dashboard | Done 2026-12-12 |
 | 2 | Vocabulary (flashcards, search, favourites, audio), sentences, typed practice, saved history | Done 2026-12-12 (6 topics) |
 | 3 | Verbs and grammar lessons, reading passages, writing exercises | Done 2026-12-12 (15 verbs, 6 lessons, 4 passages) |
-| 4 | Weekly tests (from practised content, immutable snapshots, retries, charts) | Next |
-| 5 | Targeted practice for weak topics, speaking practice (microphone, opt-in) | Planned |
+| 4 | Weekly tests (from practised content, immutable snapshots, retries, charts) | Done 2026-12-14 |
+| 5 | Targeted practice for weak topics, speaking practice (microphone, opt-in) | Next |
 | 6 | Parent settings, data export and deletion, accessibility checks, Playwright e2e | Planned |
 | 7 | Production: Vercel + Neon main, after the user's approval | Planned |
 
@@ -143,6 +174,7 @@ More content (16 topics, 4+ weeks) grows alongside phases 3-4.
 
 - The user creates the Neon project and adds `DATABASE_URL` on the VM (Claude must not create accounts).
 - Have a French speaker or teacher review `content/data.ts`, `verbs.ts`, `grammar.ts`, `reading.ts`.
+- Weekly tests have no speaking questions yet (Phase 5).
 - Free writing with corrections (short paragraphs) is not done: it needs a teacher or an AI checker.
   Writing practice today = English→French, dictation, missing letters, verb forms, typed quiz answers.
 - Browser speech voices differ by device; iPhone/iPad have good French voices, some Windows PCs
@@ -176,3 +208,19 @@ More content (16 topics, 4+ weeks) grows alongside phases 3-4.
   "il / elle X" accepted. Multiple choice: the right answer is said in words (screen readers), focus
   goes to the answer group on each new question (a held Enter can't pick an answer), a failed check
   clears the pick. 103 tests. Re-review confirmed the fixes.
+- **2026-12-14** Phase 4: weekly tests. Migration `0001_weekly_tests` (two new tables, one new
+  column with a default; existing data untouched). Test pages (this week / last week, test runner,
+  results with corrections and explanations, retry, history table, weekly score chart, skill bars),
+  weekly test card on the child home page, weekly scores and question-count setting on the parent
+  dashboard. Tests: week boundaries and time zone, test building, partial credit, one-time submit
+  (including two at once), retries keep history, versions, privacy between children, TestRunner UI.
+- **2026-12-14** Phase 4 sub-agent review fixes. High: test pages sent item IDs to the browser
+  (e.g. `vocab:gr-merci` spells the answer); the browser now gets only shown fields. Medium: an
+  unfinished try from an earlier day is continued (it was hidden when the day changed); chart and
+  parent table use the first try per week; open-book use documented. Low: one unfinished try per
+  test (index), category order seeded so short tests include every skill, "done today" message,
+  results text only promises Review for non-reading questions, answers kept per attempt in
+  localStorage, broken saved tile data ignored, network errors on hand-in caught, focus moves to
+  each new question and to "Hand in". Re-review: guarded a rare race when opening a try, home card
+  shows "done today". Accepted: answers of a try never handed in stay in that browser's storage.
+  130 tests.

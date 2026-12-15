@@ -13,7 +13,18 @@ import { clearSessionCookie, getSession, requireParent, requireSession, setSessi
 import { getDb } from "@/lib/db/client";
 import { ERROR_MESSAGES } from "@/lib/learning/answers";
 import { recordFlashcard, submitAnswer, toggleFavourite } from "@/lib/learning/progress";
-import { answerSchema, itemKeySchema, loginSchema, pinSchema, setupSchema } from "@/lib/validation/schemas";
+import { retryTest, setTestQuestionCount, startTest, submitTest, type SubmitResult } from "@/lib/learning/weekly";
+import {
+  answerSchema,
+  itemKeySchema,
+  loginSchema,
+  pinSchema,
+  setupSchema,
+  testAnswersSchema,
+  testCountSchema,
+  uuidSchema,
+  weekStartSchema,
+} from "@/lib/validation/schemas";
 
 export interface FormState {
   error?: string;
@@ -107,4 +118,38 @@ export async function favouriteAction(itemKey: string): Promise<boolean | null> 
   const session = await getSession();
   if (!session || !itemKeySchema.safeParse(itemKey).success) return null;
   return toggleFavourite(getDb(), session.childId, itemKey);
+}
+
+export async function startTestAction(formData: FormData): Promise<void> {
+  const session = await requireSession();
+  const week = weekStartSchema.safeParse(formData.get("weekStart"));
+  if (!week.success) redirect("/learn/tests");
+  const result = await startTest(getDb(), session, week.data);
+  if ("error" in result) redirect(`/learn/tests?error=${result.error}`);
+  redirect(`/learn/tests/${result.attemptId}`);
+}
+
+export async function retryTestAction(formData: FormData): Promise<void> {
+  const session = await requireSession();
+  const testId = uuidSchema.safeParse(formData.get("testId"));
+  if (!testId.success) redirect("/learn/tests");
+  const attemptId = await retryTest(getDb(), session, testId.data);
+  redirect(attemptId ? `/learn/tests/${attemptId}` : "/learn/tests");
+}
+
+/** Hands in a test. Safe to call twice: only the first call is saved. */
+export async function submitTestAction(attemptId: string, answers: string[]): Promise<SubmitResult> {
+  const session = await getSession();
+  if (!session) return "not-found";
+  const id = uuidSchema.safeParse(attemptId);
+  const list = testAnswersSchema.safeParse(answers);
+  if (!id.success || !list.success) return "not-found";
+  return submitTest(getDb(), session, id.data, list.data);
+}
+
+export async function setTestCountAction(formData: FormData): Promise<void> {
+  const session = await requireParent();
+  const count = testCountSchema.safeParse(formData.get("count"));
+  if (count.success) await setTestQuestionCount(getDb(), session.childId, count.data);
+  redirect("/parent");
 }

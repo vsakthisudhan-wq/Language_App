@@ -6,13 +6,18 @@ import { requireSession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
 import { hashString, localDate } from "@/lib/learning/dates";
 import { countDue, getProgressRows } from "@/lib/learning/progress";
+import { MIN_TEST_ITEMS, weekStatuses } from "@/lib/learning/weekly";
 
 export default async function LearnHome() {
   const session = await requireSession();
   const db = getDb();
   const now = new Date();
   const today = localDate(now, session.timeZone);
-  const [due, progress] = await Promise.all([countDue(db, session.childId, now), getProgressRows(db, session.childId)]);
+  const [due, progress, [thisWeek]] = await Promise.all([
+    countDue(db, session.childId, now),
+    getProgressRows(db, session.childId),
+    weekStatuses(db, session, now),
+  ]);
 
   const word = VOCAB[hashString(`word:${today}`) % VOCAB.length];
   const sentence = SENTENCES[hashString(`sentence:${today}`) % SENTENCES.length];
@@ -57,6 +62,24 @@ export default async function LearnHome() {
             </Link>
           ) : null}
         </div>
+      </Card>
+
+      <Card className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">📝 Weekly test</h2>
+          <p className="text-slate-600">
+            {thisWeek.openAttemptId
+              ? "You have a test in progress."
+              : thisWeek.handedIn
+                ? "Done today! Practise more and come back tomorrow for a new test."
+                : thisWeek.practised >= MIN_TEST_ITEMS
+                ? `Ready! It will cover the ${thisWeek.practised} things you practised this week.`
+                : `Practise ${MIN_TEST_ITEMS - thisWeek.practised} more thing${MIN_TEST_ITEMS - thisWeek.practised > 1 ? "s" : ""} this week to unlock it.`}
+          </p>
+        </div>
+        <Link href={thisWeek.openAttemptId ? `/learn/tests/${thisWeek.openAttemptId}` : "/learn/tests"} className={btn.secondary}>
+          {thisWeek.openAttemptId ? "Continue" : "Weekly test"}
+        </Link>
       </Card>
 
       <div className="grid gap-5 sm:grid-cols-2">

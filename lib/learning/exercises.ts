@@ -210,7 +210,7 @@ export function exerciseFromId(id: string): ExerciseKey | null {
   return buildExercise(type as ExerciseType, itemKey);
 }
 
-function typeFor(item: ContentItem, seed: string): ExerciseType {
+export function typeFor(item: ContentItem, seed: string): ExerciseType {
   const h = hashString(seed + item.key);
   const flip = h % 2 === 0;
   if (item.kind === "vocab") return (["en-fr", "listen", "letters"] as const)[h % 3];

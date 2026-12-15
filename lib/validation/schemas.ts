@@ -23,3 +23,8 @@ export const answerSchema = z.object({
 });
 
 export const itemKeySchema = z.string().regex(/^(vocab|sentence):[A-Za-z0-9-]{1,60}$/);
+
+export const uuidSchema = z.uuid();
+export const weekStartSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const testAnswersSchema = z.array(z.string().max(1000)).max(60);
+export const testCountSchema = z.coerce.number().int().min(5).max(40);

@@ -9,7 +9,7 @@ import { btn, input } from "./ui";
 
 const ACCENTS = ["é", "è", "ê", "à", "â", "ç", "ô", "î", "û", "ù", "ë", "ï", "œ", "'"];
 
-function AccentKeys({ onKey }: { onKey: (ch: string) => void }) {
+export function AccentKeys({ onKey }: { onKey: (ch: string) => void }) {
   return (
     <div className="mt-2 flex flex-wrap gap-1" aria-label="Accent letters">
       {ACCENTS.map((ch) => (

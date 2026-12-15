@@ -1,8 +1,17 @@
-import { enterChildModeAction, logoutAction } from "@/app/actions";
+import { enterChildModeAction, logoutAction, setTestCountAction } from "@/app/actions";
+import { CategoryBars, WeeklyScoreChart } from "@/components/TestCharts";
 import { Card, PageTitle, ProgressBar, btn, percent } from "@/components/ui";
 import { requireParent } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
 import { getOverview } from "@/lib/learning/progress";
+import {
+  getTestQuestionCount,
+  overallCategoryScores,
+  TEST_COUNT_MAX,
+  TEST_COUNT_MIN,
+  testHistory,
+  weeklyScores,
+} from "@/lib/learning/weekly";
 
 const TYPE_LABELS: Record<string, string> = {
   "en-fr": "English → French",
@@ -10,6 +19,9 @@ const TYPE_LABELS: Record<string, string> = {
   blank: "Fill the blank",
   order: "Word order",
   flashcard: "Flashcard",
+  letters: "Missing letters",
+  conj: "Verb form",
+  quiz: "Quiz",
 };
 
 function Stat({ label, value }: { label: string; value: string | number }) {
@@ -23,7 +35,14 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 
 export default async function ParentDashboard() {
   const session = await requireParent();
-  const o = await getOverview(getDb(), session);
+  const db = getDb();
+  const [o, history, categories, testCount] = await Promise.all([
+    getOverview(db, session),
+    testHistory(db, session.childId),
+    overallCategoryScores(db, session.childId),
+    getTestQuestionCount(db, session.childId),
+  ]);
+  const weeks = weeklyScores(history);
   const maxDay = Math.max(1, ...o.last7.map((d) => d.attempts));
   const timeFmt = new Intl.DateTimeFormat("en-CA", {
     timeZone: session.timeZone,
@@ -170,8 +189,64 @@ export default async function ParentDashboard() {
         </Card>
       </div>
 
+      <Card className="mt-5">
+        <h2 className="mb-3 text-lg font-bold">Weekly tests</h2>
+        {weeks.length === 0 ? (
+          <p className="text-slate-600">No weekly test handed in yet.</p>
+        ) : (
+          <div className="grid gap-6 md:grid-cols-2">
+            <div>
+              <WeeklyScoreChart weeks={weeks} />
+              <table className="mt-3 w-full text-left text-sm">
+                <thead className="text-slate-500">
+                  <tr>
+                    <th className="py-1 pr-3 font-semibold">Week of</th>
+                    <th className="py-1 pr-3 font-semibold">Tries</th>
+                    <th className="py-1 pr-3 font-semibold">First try</th>
+                    <th className="py-1 pr-3 font-semibold">Best</th>
+                    <th className="py-1 font-semibold">Latest</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {[...weeks].reverse().map((w) => (
+                    <tr key={w.weekStart}>
+                      <td className="py-1 pr-3">{w.weekStart}</td>
+                      <td className="py-1 pr-3">{w.tries}</td>
+                      <td className="py-1 pr-3">{w.first}%</td>
+                      <td className="py-1 pr-3">{w.best}%</td>
+                      <td className="py-1">{w.latest}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div>
+              <h3 className="mb-2 font-semibold">By skill (all tests)</h3>
+              <CategoryBars scores={categories} />
+            </div>
+          </div>
+        )}
+        <form action={setTestCountAction} className="mt-5 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-4">
+          <label className="text-sm">
+            <span className="mb-1 block font-semibold">Questions per test</span>
+            <input
+              type="number"
+              name="count"
+              min={TEST_COUNT_MIN}
+              max={TEST_COUNT_MAX}
+              defaultValue={testCount}
+              className="w-24 rounded-xl border-2 border-slate-200 px-3 py-2"
+            />
+          </label>
+          <button className={btn.secondary}>Save</button>
+          <span className="text-sm text-slate-500">
+            {TEST_COUNT_MIN}–{TEST_COUNT_MAX}. A test never has more questions than what was practised that week. Applies to new tests.
+          </span>
+        </form>
+      </Card>
+
       <p className="mt-6 text-sm text-slate-500">
-        Coming next: weekly tests, speaking practice, and
+        Coming next: targeted practice for weak topics, speaking practice, and
         data export/deletion.
       </p>
     </main>
